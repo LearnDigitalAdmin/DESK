@@ -22,7 +22,7 @@ import { Outbound } from '../types/watch.types';
 import { btn, mainButton, mainMenuReply, Reply, uiButtons, uiText, welcomeReply, withNotice } from '../utils/ui';
 import * as lmmx from '../services/lmmx.client';
 import { LmmxBotError } from '../services/lmmx.client';
-import { LMMX, kes, normalizeKePhone, shortDate, validIdNumber } from '../types/lmmx.contract';
+import { LMMX, eatDate, kes, normalizeKePhone, shortDate, validIdNumber, withdrawBreakdown } from '../types/lmmx.contract';
 import type { BotConfirmCodeOut, BotLookupOut, BotQuoteOut } from '../types/lmmx.contract';
 import { findTenantAndInvoice } from './rent.handler';
 import { startLmm } from './lmm.handler';
@@ -91,6 +91,7 @@ const confirmScreen = (lang: Lang, q: SavedQuote, payer: string): Outbound =>
 // ── My money: pay the landlord now / withdraw (no amount typed; PAY takes everything available, at least KES 50) ──
 
 const MIN_PAYOUT = LMMX.MIN_PAYOUT_MINOR;
+const lmmxMoneyNone = (lang: Session['language'], avail: number): string => lmxm('MONEY_NONE', lang, { avail: kes(avail), min: kes(MIN_PAYOUT) });
 async function moneyScreen(phone: string, session: Session, notice?: string): Promise<Reply> {
   const lang = session.language;
   const id = ctxId(session);
@@ -102,10 +103,14 @@ async function moneyScreen(phone: string, session: Session, notice?: string): Pr
     if (!s) return afterLookup(phone, session, id, out);
     if (s.frozen || s.awaitingSetup) return afterLookup(phone, session, id, out);
     const avail = s.availableMinor ?? 0;
-    const fee = s.withdrawFeeMinor ?? 0;
+    const bd = withdrawBreakdown(avail);
+    const early = typeof s.withdrawEligibleAt === 'number' && Date.now() < s.withdrawEligibleAt;   // the server enforces this too; the bot only explains it
     await updateSessionState(phone, STATE.LMMX_MONEY, {});
-    const text = avail >= MIN_PAYOUT ? lmxm('MONEY', lang, { avail: kes(avail), fee: kes(fee), net: kes(avail - fee) }) : lmxm('MONEY_NONE', lang, { avail: kes(avail), min: kes(MIN_PAYOUT) });
-    const buttons = avail >= MIN_PAYOUT ? [btn('PAYLORD', lmxl('PAY_LANDLORD', lang)), btn('WITHDRAW', lmxl('WITHDRAW', lang)), back(lang)] : [back(lang), mainButton(lang)];
+    const text = avail < MIN_PAYOUT
+      ? lmmxMoneyNone(lang, avail)
+      : early ? lmxm('MONEY_LATER', lang, { avail: kes(avail), date: shortDate(eatDate(s.withdrawEligibleAt as number)) })
+      : lmxm('MONEY', lang, { avail: kes(avail), service: kes(bd.serviceFeeMinor), mpesa: kes(bd.transferFeeMinor), net: kes(bd.netMinor) });
+    const buttons = avail < MIN_PAYOUT ? [back(lang), mainButton(lang)] : early ? [btn('PAYLORD', lmxl('PAY_LANDLORD', lang)), back(lang), mainButton(lang)] : [btn('PAYLORD', lmxl('PAY_LANDLORD', lang)), btn('WITHDRAW', lmxl('WITHDRAW', lang)), back(lang)];
     return uiButtons(notice ? `${notice}\n\n${text}` : text, buttons);
   } catch (err) {
     return lookupFailed(phone, session, err);
@@ -317,13 +322,14 @@ export async function handleLmmxMoney(phone: string, input: string, session: Ses
     const s = out.kind === 'standalone' ? out.standalone : undefined;
     if (!s || s.frozen || s.awaitingSetup || (s.availableMinor ?? 0) < MIN_PAYOUT) return moneyScreen(phone, session);
     const avail = s.availableMinor ?? 0;
-    const fee = s.withdrawFeeMinor ?? 0;
+    const bd = withdrawBreakdown(avail);
+    if (choice === 'WITHDRAW' && typeof s.withdrawEligibleAt === 'number' && Date.now() < s.withdrawEligibleAt) return moneyScreen(phone, session);
     if (choice === 'PAYLORD') {
       await updateSessionState(phone, STATE.LMMX_LCONFIRM, {});
       return uiButtons(lmxm('LCONFIRM', lang, { avail: kes(avail) }), [btn('YES', ulabel('CONFIRM', lang)), back(lang), mainButton(lang)]);
     }
     await updateSessionState(phone, STATE.LMMX_WCONFIRM, {});
-    return uiButtons(lmxm('WCONFIRM', lang, { avail: kes(avail), fee: kes(fee), net: kes(avail - fee), phone: localPhone(sender) }), [btn('YES', lmxl('SEND_CODE', lang)), back(lang), mainButton(lang)]);
+    return uiButtons(lmxm('WCONFIRM', lang, { avail: kes(avail), service: kes(bd.serviceFeeMinor), mpesa: kes(bd.transferFeeMinor), net: kes(bd.netMinor), phone: localPhone(sender) }), [btn('YES', lmxl('SEND_CODE', lang)), back(lang), mainButton(lang)]);
   } catch (err) {
     return lookupFailed(phone, session, err);
   }
@@ -367,6 +373,8 @@ export async function handleLmmxWConfirm(phone: string, input: string, session: 
   } catch (err) {
     logFail('withdrawStart', err);
     await updateSessionState(phone, STATE.LMMX_DONE, {});
+    // the server's reason for refusing a withdrawal (2-week wait, payment over the limit...): shown as it is; paying the landlord is always still possible
+    if (err instanceof LmmxBotError && (err.code === 'LMMX_E_STATE' || err.code === 'LMMX_E_AMOUNT')) return uiButtons(lmxm('WD_REFUSED', lang, { message: err.message.slice(0, 400) }), [btn('CHECK', lmxl('CHECK', lang)), mainButton(lang)]);
     return uiButtons(lmxm(errorKey(err), lang), [btn('CHECK', lmxl('CHECK', lang)), mainButton(lang)]);
   }
 }

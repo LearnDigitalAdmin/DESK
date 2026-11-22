@@ -26,7 +26,7 @@ RETRIES="${RETRIES:-3}"
 PAUSE="${PAUSE:-30}"
 RETRY_PAUSE="${RETRY_PAUSE:-60}"
 PROJECT="${PROJECT:-}"
-CODEBASE="${CODEBASE:-desk}"
+CODEBASE="${CODEBASE:-default}"
 
 # More heap for the CLI and a longer code-analysis timeout (the "Cannot determine backend specification" error)
 export NODE_OPTIONS="--max-old-space-size=4096"

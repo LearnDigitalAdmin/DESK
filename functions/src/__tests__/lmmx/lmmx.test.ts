@@ -131,7 +131,7 @@ describe('my money: pay landlord now and withdraw (no amount typed, no account s
   const enter = async (id: string, lang: 'en' | 'sw' = 'en') => { const r = MENU(lang); await r.say('9'); await r.say(id); return r; };
   test('the home screen has My money; it shows everything available and what a withdrawal nets after the fee', async () => {
     const r = await enter('11111111'); await r.tap('My money');
-    assert.equal(r.state, STATE.LMMX_MONEY); assert.match(r.body(), /KES 4,000/); assert.match(r.body(), /KES 3,971/); assert.match(r.body(), /KES 29/); assert.match(r.body(), /within 24 hours/);
+    assert.equal(r.state, STATE.LMMX_MONEY); assert.match(r.body(), /KES 4,000/); assert.match(r.body(), /KES 3,347/); assert.match(r.body(), /15% service fee/); assert.match(r.body(), /KES 600/); assert.match(r.body(), /KES 53/); assert.match(r.body(), /within 24 hours/);
     assert.deepEqual(r.titles(), ['Pay landlord now', 'Withdraw', 'Back']); assert.doesNotMatch(r.body(), /enter an amount|how much/i);
   });
   test('Pay landlord now: confirm, then it is requested (the server decides the amount and the timing)', async () => {
@@ -141,11 +141,21 @@ describe('my money: pay landlord now and withdraw (no amount typed, no account s
   });
   test('Withdraw: confirm shows the fee and net and that it goes only to this number; a code is texted; the LMW code works from anywhere', async () => {
     const r = await enter('11111111'); await r.tap('My money'); await r.tap('Withdraw');
-    assert.equal(r.state, STATE.LMMX_WCONFIRM); assert.match(r.body(), /0712345678/); assert.match(r.body(), /KES 29/); assert.match(r.body(), /KES 3,971/); assert.match(r.body(), /only to this number/);
+    assert.equal(r.state, STATE.LMMX_WCONFIRM); assert.match(r.body(), /0712345678/); assert.match(r.body(), /15% service fee: KES 600/); assert.match(r.body(), /M-PESA fee: KES 53/); assert.match(r.body(), /You receive: \*KES 3,347\*/); assert.match(r.body(), /only to this number/);
     await r.tap('Send me a code'); assert.equal(r.state, STATE.LMMX_DONE); assert.match(r.body(), /LMW1234/); assert.match(r.body(), /0712345678/);
     const before = r.state; await r.say('LMW4683');
-    assert.match(r.allText(), /Withdrawal requested/); assert.match(r.allText(), /KES 3,971/); assert.equal(r.state, before, 'the session is not moved by the code');
+    assert.match(r.allText(), /Withdrawal requested/); assert.match(r.allText(), /KES 3,347/); assert.equal(r.state, before, 'the session is not moved by the code');
     await r.say('lmw 0000'); assert.match(r.allText(), /not right|expired|match|locked|check that code/i);
+  });
+  test('a plan under 2 weeks old: the screen explains when withdrawals open and offers only Pay landlord now', async () => {
+    const r = await enter('77777777'); await r.tap('My money');
+    assert.equal(r.state, STATE.LMMX_MONEY); assert.match(r.body(), /opens on/); assert.match(r.body(), /2 weeks/); assert.deepEqual(r.titles(), ['Pay landlord now', 'Back', 'Main menu']);
+    await r.say('WITHDRAW'); assert.equal(r.state, STATE.LMMX_MONEY, 'a typed withdraw does not get past the explanation');
+  });
+  test("a withdrawal PAY refuses (limit, wait) shows PAY's reason, and paying the landlord stays offered", async () => {
+    const orig = client.withdrawStart; (client as any).withdrawStart = async () => { throw new LmmxBotError('One of your payments (KES 2,200) is more than the withdrawal limit for your plan (KES 2,100 at a time).', 'LMMX_E_STATE'); };
+    try { const r = await enter('11111111'); await r.tap('My money'); await r.tap('Withdraw'); await r.tap('Send me a code'); assert.match(r.body(), /KES 2,200/); assert.match(r.body(), /limit/); }
+    finally { (client as any).withdrawStart = orig; }
   });
   test('below KES 50 there is nothing to move and no buttons to do it', async () => {
     const r = await enter('55555555'); await r.tap('My money');
@@ -313,7 +323,7 @@ describe('copy', () => {
   });
   test('every new key resolves through lmxm and lmxl in both languages, with no unfilled placeholder but the documented ones', () => {
     for (const lang of LANGS) {
-      for (const k of Object.keys(LMMX_MESSAGES)) assert.doesNotMatch(lmxm(k as any, lang, { text: 't', phones: 'p', name: 'n', rent: 'r', balance: 'b', due: 'd', payby: 'p', min: '1', max: '2', suggested: 's', credit: 'c', fees: 'f', charge: 'g', phone: '0', summary: '', avail: 'a', net: 'n', fee: 'f', message: 'm' }), /\{\w+\}/, k);
+      for (const k of Object.keys(LMMX_MESSAGES)) assert.doesNotMatch(lmxm(k as any, lang, { text: 't', phones: 'p', name: 'n', rent: 'r', balance: 'b', due: 'd', payby: 'p', min: '1', max: '2', suggested: 's', credit: 'c', fees: 'f', charge: 'g', phone: '0', summary: '', avail: 'a', net: 'n', fee: 'f', message: 'm', service: 's', mpesa: 'p', date: 'd' }), /\{\w+\}/, k);
       for (const k of Object.keys(LMMX_LABELS)) assert.ok(lmxl(k as any, lang, { amount: 'KES 1,250,000,000' }).length <= 20, k);
     }
   });

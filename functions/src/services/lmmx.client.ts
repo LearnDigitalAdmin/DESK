@@ -21,6 +21,7 @@ import {
   PayoutRequestOut,
   WithdrawStartOut,
   botSigMessage,
+  withdrawBreakdown,
   normalizeKePhone,
   parseLmmxCode,
   quoteInstalment,
@@ -94,7 +95,8 @@ function mockCall(op: BotOp, p: Record<string, unknown>): unknown {
   switch (op) {
     case 'lmmx_bot_lookup': {
       const id = String(p.idNumber);
-      const standalone = { firstName: 'Mary', rentMinor: MOCK_RENT, remainingMinor: MOCK_REMAINING, dueDate: '2026-12-05', payByDate: '2026-12-02', suggestedCreditMinor: 250_000, availableMinor: 400_000, withdrawFeeMinor: 2_900 };
+      const standalone = { firstName: 'Mary', rentMinor: MOCK_RENT, remainingMinor: MOCK_REMAINING, dueDate: '2026-12-05', payByDate: '2026-12-02', suggestedCreditMinor: 250_000, availableMinor: 400_000, withdrawFeeMinor: withdrawBreakdown(400_000).feeMinor, withdrawEligibleAt: Date.now() - 86_400_000 };
+      if (id === '77777777') return { kind: 'standalone', standalone: { ...standalone, withdrawEligibleAt: Date.now() + 9 * 86_400_000 } } satisfies BotLookupOut;
       if (id === '55555555') return { kind: 'standalone', standalone: { ...standalone, availableMinor: 3_000, withdrawFeeMinor: 0 } } satisfies BotLookupOut;
       if (id === '11111111') return { kind: 'standalone', standalone } satisfies BotLookupOut;
       if (id === '22222222') return { kind: 'legacy' } satisfies BotLookupOut;
@@ -138,7 +140,7 @@ function mockCall(op: BotOp, p: Record<string, unknown>): unknown {
         case 'LMC4683': return { result: 'change_cancelled' } satisfies BotConfirmCodeOut;
         case 'LMM0000': return { result: 'expired' } satisfies BotConfirmCodeOut;
         case 'LMM9999': return { result: 'locked' } satisfies BotConfirmCodeOut;
-        case 'LMW4683': return { result: 'withdraw_requested', summary: 'KES 3,971' } satisfies BotConfirmCodeOut;
+        case 'LMW4683': return { result: 'withdraw_requested', summary: 'KES 3,347' } satisfies BotConfirmCodeOut;
         case 'LMM2222': return { result: 'not_found' } satisfies BotConfirmCodeOut;
         default: return { result: 'invalid' } satisfies BotConfirmCodeOut;
       }
@@ -149,7 +151,7 @@ function mockCall(op: BotOp, p: Record<string, unknown>): unknown {
     }
     case 'lmmx_bot_withdrawStart': {
       if (String(p.idNumber) === '66666666') throw new LmmxBotError('too little', 'LMMX_E_AMOUNT');
-      return { availableMinor: 400_000, feeMinor: 2_900, netMinor: 397_100, otpExpiresAt: Date.now() + 30 * 60_000 } satisfies WithdrawStartOut;
+      { const bd = withdrawBreakdown(400_000); return { availableMinor: 400_000, serviceFeeMinor: bd.serviceFeeMinor, transferFeeMinor: bd.transferFeeMinor, feeMinor: bd.feeMinor, netMinor: bd.netMinor, otpExpiresAt: Date.now() + 30 * 60_000 } satisfies WithdrawStartOut; }
     }
     case 'lmmx_bot_joinInfo':
       return { supportPhones: ['0791286165', '0101716473'], text: 'Samuhia sets you up at a desk in a few minutes. Your landlord does not need to join.' } satisfies BotJoinInfoOut;

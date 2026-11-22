@@ -132,8 +132,16 @@ export const LMMX_MESSAGES = {
     sw: 'Lipa kodi yako kwa awamu ndogo, kwa kasi yako. Mwenye nyumba hahitaji kujiunga.',
   },
   MONEY: {
-    en: '*My money* 💰\n\nYou have *{avail}* paid in that has not gone to your landlord yet.\n\n• *Pay landlord now*: we send all of it to your landlord within 24 hours.\n• *Withdraw*: we send {net} to your M-PESA (after a {fee} fee), within 24 hours.\n\nYou do not type an amount. We move everything you have here.',
-    sw: '*Pesa zangu* 💰\n\nUna *{avail}* ulizolipa ambazo bado hazijaenda kwa mwenye nyumba.\n\n• *Lipa mwenye nyumba*: tunamtumia zote ndani ya saa 24.\n• *Toa pesa*: tunakutumia {net} kwenye M-PESA yako (baada ya ada ya {fee}), ndani ya saa 24.\n\nHuandiki kiasi. Tunahamisha zote ulizo nazo hapa.',
+    en: '*My money* 💰\n\nYou have *{avail}* paid in that has not gone to your landlord yet.\n\n• *Pay landlord now*: we send all of it to your landlord within 24 hours.\n• *Withdraw*: we send *{net}* to your M-PESA within 24 hours, after a *15% service fee* ({service}) and the M-PESA fee ({mpesa}). Paying your landlord costs less.\n\nYou do not type an amount. We move everything you have here.',
+    sw: '*Pesa zangu* 💰\n\nUna *{avail}* ulizolipa ambazo bado hazijaenda kwa mwenye nyumba.\n\n• *Lipa mwenye nyumba*: tunamtumia zote ndani ya saa 24.\n• *Toa pesa*: tunakutumia *{net}* kwenye M-PESA yako ndani ya saa 24, baada ya *ada ya huduma 15%* ({service}) na ada ya M-PESA ({mpesa}). Kumlipa mwenye nyumba kunagharimu kidogo.\n\nHuandiki kiasi. Tunahamisha zote ulizo nazo hapa.',
+  },
+  MONEY_LATER: {
+    en: '*My money* 💰\n\nYou have *{avail}* paid in that has not gone to your landlord yet.\n\n• *Pay landlord now*: we send all of it to your landlord within 24 hours.\n• *Withdraw* opens on *{date}*, after your plan has been active for 2 weeks.',
+    sw: '*Pesa zangu* 💰\n\nUna *{avail}* ulizolipa ambazo bado hazijaenda kwa mwenye nyumba.\n\n• *Lipa mwenye nyumba*: tunamtumia zote ndani ya saa 24.\n• *Kutoa pesa* kunafunguka tarehe *{date}*, baada ya mpango wako kuwa hai kwa wiki 2.',
+  },
+  WD_REFUSED: {
+    en: '⚠️ {message}',
+    sw: '⚠️ Huwezi kutoa pesa sasa: {message}\n\nBado unaweza kutumia *Lipa mwenye nyumba*.',
   },
   MONEY_NONE: {
     en: '*My money* 💰\n\nYou have {avail} paid in. You need at least {min} to pay your landlord early or to withdraw.',
@@ -152,8 +160,8 @@ export const LMMX_MESSAGES = {
     sw: '✅ {message}',
   },
   WCONFIRM: {
-    en: 'Withdraw *{avail}* to your M-PESA *{phone}*?\n\nAfter the {fee} fee you get *{net}*. It goes only to this number. We will text a code to it first.',
-    sw: 'Toa *{avail}* kwenda M-PESA yako *{phone}*?\n\nBaada ya ada ya {fee} unapata *{net}*. Inaenda kwa namba hii tu. Kwanza tutatuma msimbo kwa namba hii.',
+    en: 'Withdraw *{avail}* to your M-PESA *{phone}*?\n\n15% service fee: {service}\nM-PESA fee: {mpesa}\nYou receive: *{net}*\n\nIt goes only to this number. We will text a code to it first.',
+    sw: 'Toa *{avail}* kwenda M-PESA yako *{phone}*?\n\nAda ya huduma 15%: {service}\nAda ya M-PESA: {mpesa}\nUnapokea: *{net}*\n\nInaenda kwa namba hii tu. Kwanza tutatuma msimbo kwa namba hii.',
   },
   WCODE_SENT: {
     en: '📲 We texted a code to *{phone}*, like *LMW1234*.\n\nSend that code here as a message (or tap the link in the SMS). It lasts 30 minutes. Never share it with anyone else.',
