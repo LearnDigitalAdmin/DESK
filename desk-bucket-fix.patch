@@ -1,0 +1,13 @@
+diff --git a/functions/src/config/firebase.config.ts b/functions/src/config/firebase.config.ts
+index 28743b7..ca6aaae 100644
+--- a/functions/src/config/firebase.config.ts
++++ b/functions/src/config/firebase.config.ts
+@@ -15,7 +15,7 @@ if (getApps().length === 0) {
+ 
+ export const db = getFirestore();
+ export const auth = getAuth();
+-export const bucket = getStorage().bucket();
++export const bucket = getStorage().bucket('plot-9fd6e.firebasestorage.app');
+ 
+ // Set Firestore settings for better handling
+ db.settings({ ignoreUndefinedProperties: true });

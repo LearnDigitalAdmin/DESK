@@ -15,7 +15,7 @@ if (getApps().length === 0) {
 
 export const db = getFirestore();
 export const auth = getAuth();
-export const bucket = getStorage().bucket();
+export const bucket = getStorage().bucket('plot-9fd6e.firebasestorage.app');
 
 // Set Firestore settings for better handling
 db.settings({ ignoreUndefinedProperties: true });
