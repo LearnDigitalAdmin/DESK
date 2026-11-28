@@ -1,6 +1,6 @@
-import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onTaskDispatched } from "firebase-functions/v2/tasks";
+import { JOB_QUEUE } from "../jobQueue.js";
 import * as logger from "firebase-functions/logger";
-import { DESK_REGION } from "../contract.js";
 import { col, getConfig } from "../db.js";
 import { paystackTransfers } from "../payouts/paystack.js";
 import { AUTO_PAYOUT_KINDS, payEntry, type PayoutDeps } from "../payouts/payout.js";
@@ -11,18 +11,18 @@ import { BUNDLE_SECRETS } from "../kernel/secretsBundle.js";
 
 const deps = (): PayoutDeps => ({ now: () => Date.now(), getConfig, transfers: paystackTransfers });
 
-/** 04:00 Nairobi on the 2nd: closes last month (incentives, margin governor, one payable row per agent). Safe to re-run. */
-export const desk_closeMonth = onSchedule(
-  { schedule: "0 4 2 * *", timeZone: "Africa/Nairobi", region: DESK_REGION, timeoutSeconds: 540, memory: "512MiB" },
+/** 04:00 Nairobi on the 2nd (schedule: PAY functions/src/scheduler/registry.ts): closes last month (incentives, margin governor, one payable row per agent). Safe to re-run. */
+export const jobDeskCloseMonth = onTaskDispatched(
+  { ...JOB_QUEUE, timeoutSeconds: 540, memory: "512MiB" },
   async () => { const r = await closeMonth(prevMonth(monthOf(Date.now())), Date.now()); logger.info("close month result", r); },
 );
 
 /**
- * 09:00 Nairobi every day: pays payable `network` rows by Paystack transfer (M-PESA), oldest first, within the top desk's daily payout cap.
+ * 09:00 Nairobi every day (schedule: PAY functions/src/scheduler/registry.ts): pays payable `network` rows by Paystack transfer (M-PESA), oldest first, within the top desk's daily payout cap.
  * Rows the cap or a transient failure leaves behind are simply retried the next day. Bonus and support payouts stay manual.
  */
-export const desk_autoPayout = onSchedule(
-  { schedule: "0 9 * * *", timeZone: "Africa/Nairobi", region: DESK_REGION, secrets: BUNDLE_SECRETS, timeoutSeconds: 540, memory: "256MiB" },
+export const jobDeskAutoPayout = onTaskDispatched(
+  { ...JOB_QUEUE, secrets: BUNDLE_SECRETS, timeoutSeconds: 540, memory: "256MiB" },
   async () => {
     const d = deps(); const cfg = await d.getConfig();
     const snap = await col("ledger").where("kind", "in", AUTO_PAYOUT_KINDS as string[]).where("status", "==", "payable").orderBy("createdAt").limit(100).get();

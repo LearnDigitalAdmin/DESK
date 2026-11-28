@@ -1,8 +1,8 @@
-import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onTaskDispatched } from "firebase-functions/v2/tasks";
+import { JOB_QUEUE } from "../jobQueue.js";
 import type {
   CreateRequestIn, CreateRequestOut, ListRequestsIn, ListRequestsOut, UpdateRequestIn, UpdateRequestOut,
 } from "../contract.js";
-import { DESK_REGION } from "../contract.js";
 import { deskCallable } from "../connectors/common.js";
 import { HP_SECRETS } from "../kernel/sms.js";
 import { defaultRequestsDeps } from "./deps.js";
@@ -11,9 +11,9 @@ import { sweepRequests } from "./sweep.js";
 
 const SWEEP_BUDGET_MS = 240_000;
 
-/** Every 30 minutes: pulls product outboxes, pushes the public config, retries write-backs. Idempotent end to end. */
-export const desk_sweepRequests = onSchedule(
-  { schedule: "every 30 minutes", region: DESK_REGION, timeoutSeconds: 300, memory: "256MiB" },
+/** Every 30 minutes (schedule: PAY functions/src/scheduler/registry.ts): pulls product outboxes, pushes the public config, retries write-backs. Idempotent end to end. */
+export const jobDeskSweepRequests = onTaskDispatched(
+  { ...JOB_QUEUE, timeoutSeconds: 300, memory: "256MiB" },
   async () => { await sweepRequests(defaultRequestsDeps(), SWEEP_BUDGET_MS); },
 );
 

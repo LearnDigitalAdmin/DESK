@@ -1,0 +1,217 @@
+diff --git a/functions-desk/src/bonus/index.ts b/functions-desk/src/bonus/index.ts
+index a77d22b..e74c733 100644
+--- a/functions-desk/src/bonus/index.ts
++++ b/functions-desk/src/bonus/index.ts
+@@ -1,9 +1,9 @@
+-import { onSchedule } from "firebase-functions/v2/scheduler";
+-import { DESK_REGION } from "../contract.js";
++import { onTaskDispatched } from "firebase-functions/v2/tasks";
++import { JOB_QUEUE } from "../jobQueue.js";
+ import { evaluateMilestones } from "./evaluate.js";
+ 
+-/** Daily 03:00 Nairobi: one `payable` KES 2,000 bonus per new block of 10 retained paying chama/PMS accounts. Never pays anything out. */
+-export const desk_evaluateMilestones = onSchedule(
+-  { schedule: "0 3 * * *", timeZone: "Africa/Nairobi", region: DESK_REGION, timeoutSeconds: 540, memory: "512MiB" },
++/** Daily 03:00 Nairobi (schedule: PAY functions/src/scheduler/registry.ts): one `payable` KES 2,000 bonus per new block of 10 retained paying chama/PMS accounts. Never pays anything out. */
++export const jobDeskEvaluateMilestones = onTaskDispatched(
++  { ...JOB_QUEUE, timeoutSeconds: 540, memory: "512MiB" },
+   async () => { await evaluateMilestones(); },
+ );
+diff --git a/functions-desk/src/incentives/index.ts b/functions-desk/src/incentives/index.ts
+index 2f4d2df..d24ccd0 100644
+--- a/functions-desk/src/incentives/index.ts
++++ b/functions-desk/src/incentives/index.ts
+@@ -1,6 +1,6 @@
+-import { onSchedule } from "firebase-functions/v2/scheduler";
++import { onTaskDispatched } from "firebase-functions/v2/tasks";
++import { JOB_QUEUE } from "../jobQueue.js";
+ import * as logger from "firebase-functions/logger";
+-import { DESK_REGION } from "../contract.js";
+ import { col, getConfig } from "../db.js";
+ import { paystackTransfers } from "../payouts/paystack.js";
+ import { AUTO_PAYOUT_KINDS, payEntry, type PayoutDeps } from "../payouts/payout.js";
+@@ -11,18 +11,18 @@ import { BUNDLE_SECRETS } from "../kernel/secretsBundle.js";
+ 
+ const deps = (): PayoutDeps => ({ now: () => Date.now(), getConfig, transfers: paystackTransfers });
+ 
+-/** 04:00 Nairobi on the 2nd: closes last month (incentives, margin governor, one payable row per agent). Safe to re-run. */
+-export const desk_closeMonth = onSchedule(
+-  { schedule: "0 4 2 * *", timeZone: "Africa/Nairobi", region: DESK_REGION, timeoutSeconds: 540, memory: "512MiB" },
++/** 04:00 Nairobi on the 2nd (schedule: PAY functions/src/scheduler/registry.ts): closes last month (incentives, margin governor, one payable row per agent). Safe to re-run. */
++export const jobDeskCloseMonth = onTaskDispatched(
++  { ...JOB_QUEUE, timeoutSeconds: 540, memory: "512MiB" },
+   async () => { const r = await closeMonth(prevMonth(monthOf(Date.now())), Date.now()); logger.info("close month result", r); },
+ );
+ 
+ /**
+- * 09:00 Nairobi every day: pays payable `network` rows by Paystack transfer (M-PESA), oldest first, within the top desk's daily payout cap.
++ * 09:00 Nairobi every day (schedule: PAY functions/src/scheduler/registry.ts): pays payable `network` rows by Paystack transfer (M-PESA), oldest first, within the top desk's daily payout cap.
+  * Rows the cap or a transient failure leaves behind are simply retried the next day. Bonus and support payouts stay manual.
+  */
+-export const desk_autoPayout = onSchedule(
+-  { schedule: "0 9 * * *", timeZone: "Africa/Nairobi", region: DESK_REGION, secrets: BUNDLE_SECRETS, timeoutSeconds: 540, memory: "256MiB" },
++export const jobDeskAutoPayout = onTaskDispatched(
++  { ...JOB_QUEUE, secrets: BUNDLE_SECRETS, timeoutSeconds: 540, memory: "256MiB" },
+   async () => {
+     const d = deps(); const cfg = await d.getConfig();
+     const snap = await col("ledger").where("kind", "in", AUTO_PAYOUT_KINDS as string[]).where("status", "==", "payable").orderBy("createdAt").limit(100).get();
+diff --git a/functions-desk/src/jobQueue.ts b/functions-desk/src/jobQueue.ts
+new file mode 100644
+index 0000000..9a6ffea
+--- /dev/null
++++ b/functions-desk/src/jobQueue.ts
+@@ -0,0 +1,14 @@
++/**
++ * Options every DESK job function shares. The schedule for these jobs now lives in the PAY repo
++ * (functions/src/scheduler/registry.ts); PAY's single `schedulerHub` job puts a task on each job's queue.
++ *   region                      us-central1 (DESK_REGION): Cloud Scheduler / Cloud Tasks are not offered in africa-south1.
++ *   retryConfig.maxAttempts 1   a failed run is NOT retried blindly (the old scheduled functions did not retry either).
++ *   rateLimits.maxConcurrent 1  the queue never runs two copies of the same job at once.
++ */
++import { DESK_REGION } from "./contract.js";
++
++export const JOB_QUEUE = {
++  region: DESK_REGION,
++  retryConfig: { maxAttempts: 1 },
++  rateLimits: { maxConcurrentDispatches: 1 },
++} as const;
+diff --git a/functions-desk/src/ledger/index.ts b/functions-desk/src/ledger/index.ts
+index 874c14e..db2e589 100644
+--- a/functions-desk/src/ledger/index.ts
++++ b/functions-desk/src/ledger/index.ts
+@@ -1,6 +1,7 @@
+ import { onCall } from "firebase-functions/v2/https";
+ import { onDocumentWritten } from "firebase-functions/v2/firestore";
+-import { onSchedule } from "firebase-functions/v2/scheduler";
++import { onTaskDispatched } from "firebase-functions/v2/tasks";
++import { JOB_QUEUE } from "../jobQueue.js";
+ import type { GetEarningsIn, GetEarningsOut } from "../contract.js";
+ import { DESK_REGION } from "../contract.js";
+ import { deskCallable } from "../charge/callable.js";
+@@ -25,9 +26,9 @@ export const desk_onCyberTransaction = onDocumentWritten(
+   },
+ );
+ 
+-/** Every 5 minutes: verifies awaiting tickets (recovers a missed webhook), expires dead ones and 24 h-old drafts. ≤ 100 per run. */
+-export const desk_reconcileTickets = onSchedule(
+-  { schedule: "every 30 minutes", region: DESK_REGION, secrets: BUNDLE_SECRETS, timeoutSeconds: 300, memory: "256MiB" },
++/** Every 30 minutes (schedule: PAY functions/src/scheduler/registry.ts): verifies awaiting tickets (recovers a missed webhook), expires dead ones and 24 h-old drafts. ≤ 100 per run. */
++export const jobDeskReconcileTickets = onTaskDispatched(
++  { ...JOB_QUEUE, secrets: BUNDLE_SECRETS, timeoutSeconds: 300, memory: "256MiB" },
+   async () => { await reconcileTickets(); },
+ );
+ 
+diff --git a/functions-desk/src/loader.test.ts b/functions-desk/src/loader.test.ts
+index eec888d..5129342 100644
+--- a/functions-desk/src/loader.test.ts
++++ b/functions-desk/src/loader.test.ts
+@@ -21,6 +21,13 @@ test("loads areas (including nested), publishes only desk_ exports, skips reserv
+   assert.deepEqual(Object.keys(target).sort(), ["desk_a", "desk_b"]);
+   assert.equal(loaded.length, 2);
+ });
++test("publishes jobDesk* job functions too (queue ids cannot hold underscores), but nothing else without a desk prefix", () => {
++  const root = mkdtempSync(join(tmpdir(), "desk-loader-"));
++  area(root, "bonus", 'exports.jobDeskEvaluateMilestones = () => 1; exports.jobOther = () => 2; exports.jobdesk = () => 3;');
++  const target: Record<string, unknown> = {};
++  loadAreas(root, target);
++  assert.deepEqual(Object.keys(target), ["jobDeskEvaluateMilestones"]);
++});
+ test("duplicate function names across areas fail loudly", () => {
+   const root = mkdtempSync(join(tmpdir(), "desk-loader-"));
+   area(root, "one", 'exports.desk_same = () => 1;');
+diff --git a/functions-desk/src/loader.ts b/functions-desk/src/loader.ts
+index baf05e6..a17f199 100644
+--- a/functions-desk/src/loader.ts
++++ b/functions-desk/src/loader.ts
+@@ -5,10 +5,18 @@ import { join } from "node:path";
+ export const RESERVED_DIRS: ReadonlySet<string> = new Set(["kernel", "paystack", "testing", "__tests__"]);
+ const MAX_DEPTH = 3;
+ 
++/**
++ * Export-name prefixes that are published. Both are unique to DESK, which is the point of the rule (no collision with PAY/PMS).
++ *   desk_    callables, triggers and webhooks.
++ *   jobDesk  scheduled jobs. These are Cloud Tasks queue functions (PAY's schedulerHub queues them) and a Cloud Tasks queue id
++ *            cannot contain an underscore, so they cannot use the `desk_` prefix.
++ */
++export const PUBLISHED_PREFIXES: readonly string[] = ["desk_", "jobDesk"];
++
+ /**
+  * Auto-registers every deployable area: any folder with an `index.js` (compiled) is loaded and its exports named
+- * `desk_*` are published. Adding an area is just adding a folder, so parallel tasks never edit a shared barrel.
+- * Names without the `desk_` prefix are not published (they would collide with PAY/PMS in the shared project).
++ * `desk_*` and `jobDesk*` are published. Adding an area is just adding a folder, so parallel tasks never edit a shared barrel.
++ * Names without one of those prefixes are not published (they would collide with PAY/PMS in the shared project).
+  */
+ export function loadAreas(rootDir: string, target: Record<string, unknown>, depth = 0): string[] {
+   const loaded: string[] = [];
+@@ -21,7 +29,7 @@ export function loadAreas(rootDir: string, target: Record<string, unknown>, dept
+       // eslint-disable-next-line @typescript-eslint/no-require-imports
+       const mod = require(entry) as Record<string, unknown>;
+       for (const [exportName, value] of Object.entries(mod)) {
+-        if (!exportName.startsWith("desk_")) continue;
++        if (!PUBLISHED_PREFIXES.some((p) => exportName.startsWith(p))) continue;
+         if (exportName in target) throw new Error(`Duplicate desk function export "${exportName}" (area ${name})`);
+         target[exportName] = value;
+       }
+diff --git a/functions-desk/src/payouts/index.ts b/functions-desk/src/payouts/index.ts
+index 614ad29..9e54f01 100644
+--- a/functions-desk/src/payouts/index.ts
++++ b/functions-desk/src/payouts/index.ts
+@@ -1,6 +1,6 @@
+-import { onSchedule } from "firebase-functions/v2/scheduler";
++import { onTaskDispatched } from "firebase-functions/v2/tasks";
++import { JOB_QUEUE } from "../jobQueue.js";
+ import type { TopListPayablesIn, TopListPayablesOut, TopPayoutIn, TopPayoutOut } from "../contract.js";
+-import { DESK_REGION } from "../contract.js";
+ import { getConfig } from "../db.js";
+ 
+ import { topCallable } from "../topdesk/callable.js";
+@@ -18,14 +18,14 @@ export const desk_top_listPayables = topCallable<TopListPayablesIn, TopListPayab
+ export const desk_top_payout = topCallable<TopPayoutIn, TopPayoutOut>(
+   { secrets: BUNDLE_SECRETS, timeoutSeconds: 300 }, (auth, data) => topPayout(deps(), auth, data));
+ 
+-/** Every 10 minutes: settles `processing` payouts against Paystack Transfers verification. */
+-export const desk_reconcilePayouts = onSchedule(
+-  { schedule: "every 30 minutes", region: DESK_REGION, secrets: BUNDLE_SECRETS, timeoutSeconds: 300, memory: "256MiB" },
++/** Every 30 minutes (schedule: PAY functions/src/scheduler/registry.ts): settles `processing` payouts against Paystack Transfers verification. */
++export const jobDeskReconcilePayouts = onTaskDispatched(
++  { ...JOB_QUEUE, secrets: BUNDLE_SECRETS, timeoutSeconds: 300, memory: "256MiB" },
+   async () => { await reconcilePayouts(deps()); },
+ );
+ 
+-/** 1st of the month 06:00 Nairobi: one payable support row per desk for the previous month. Moves no money. */
+-export const desk_prepareSupportPayables = onSchedule(
+-  { schedule: "0 6 1 * *", timeZone: "Africa/Nairobi", region: DESK_REGION, timeoutSeconds: 540, memory: "512MiB" },
++/** 1st of the month 06:00 Nairobi (schedule: PAY functions/src/scheduler/registry.ts): one payable support row per desk for the previous month. Moves no money. */
++export const jobDeskPrepareSupportPayables = onTaskDispatched(
++  { ...JOB_QUEUE, timeoutSeconds: 540, memory: "512MiB" },
+   async () => { await prepareSupportPayables({ now: () => Date.now(), getConfig }); },
+ );
+diff --git a/functions-desk/src/requests/index.ts b/functions-desk/src/requests/index.ts
+index 8fe41b4..4bad1d4 100644
+--- a/functions-desk/src/requests/index.ts
++++ b/functions-desk/src/requests/index.ts
+@@ -1,8 +1,8 @@
+-import { onSchedule } from "firebase-functions/v2/scheduler";
++import { onTaskDispatched } from "firebase-functions/v2/tasks";
++import { JOB_QUEUE } from "../jobQueue.js";
+ import type {
+   CreateRequestIn, CreateRequestOut, ListRequestsIn, ListRequestsOut, UpdateRequestIn, UpdateRequestOut,
+ } from "../contract.js";
+-import { DESK_REGION } from "../contract.js";
+ import { deskCallable } from "../connectors/common.js";
+ import { HP_SECRETS } from "../kernel/sms.js";
+ import { defaultRequestsDeps } from "./deps.js";
+@@ -11,9 +11,9 @@ import { sweepRequests } from "./sweep.js";
+ 
+ const SWEEP_BUDGET_MS = 240_000;
+ 
+-/** Every 30 minutes: pulls product outboxes, pushes the public config, retries write-backs. Idempotent end to end. */
+-export const desk_sweepRequests = onSchedule(
+-  { schedule: "every 30 minutes", region: DESK_REGION, timeoutSeconds: 300, memory: "256MiB" },
++/** Every 30 minutes (schedule: PAY functions/src/scheduler/registry.ts): pulls product outboxes, pushes the public config, retries write-backs. Idempotent end to end. */
++export const jobDeskSweepRequests = onTaskDispatched(
++  { ...JOB_QUEUE, timeoutSeconds: 300, memory: "256MiB" },
+   async () => { await sweepRequests(defaultRequestsDeps(), SWEEP_BUDGET_MS); },
+ );
+ 

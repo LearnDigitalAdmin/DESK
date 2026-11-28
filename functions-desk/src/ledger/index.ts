@@ -1,6 +1,7 @@
 import { onCall } from "firebase-functions/v2/https";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
-import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onTaskDispatched } from "firebase-functions/v2/tasks";
+import { JOB_QUEUE } from "../jobQueue.js";
 import type { GetEarningsIn, GetEarningsOut } from "../contract.js";
 import { DESK_REGION } from "../contract.js";
 import { deskCallable } from "../charge/callable.js";
@@ -25,9 +26,9 @@ export const desk_onCyberTransaction = onDocumentWritten(
   },
 );
 
-/** Every 5 minutes: verifies awaiting tickets (recovers a missed webhook), expires dead ones and 24 h-old drafts. ≤ 100 per run. */
-export const desk_reconcileTickets = onSchedule(
-  { schedule: "every 30 minutes", region: DESK_REGION, secrets: BUNDLE_SECRETS, timeoutSeconds: 300, memory: "256MiB" },
+/** Every 30 minutes (schedule: PAY functions/src/scheduler/registry.ts): verifies awaiting tickets (recovers a missed webhook), expires dead ones and 24 h-old drafts. ≤ 100 per run. */
+export const jobDeskReconcileTickets = onTaskDispatched(
+  { ...JOB_QUEUE, secrets: BUNDLE_SECRETS, timeoutSeconds: 300, memory: "256MiB" },
   async () => { await reconcileTickets(); },
 );
 

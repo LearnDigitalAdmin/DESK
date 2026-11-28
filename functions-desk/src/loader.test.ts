@@ -21,6 +21,13 @@ test("loads areas (including nested), publishes only desk_ exports, skips reserv
   assert.deepEqual(Object.keys(target).sort(), ["desk_a", "desk_b"]);
   assert.equal(loaded.length, 2);
 });
+test("publishes jobDesk* job functions too (queue ids cannot hold underscores), but nothing else without a desk prefix", () => {
+  const root = mkdtempSync(join(tmpdir(), "desk-loader-"));
+  area(root, "bonus", 'exports.jobDeskEvaluateMilestones = () => 1; exports.jobOther = () => 2; exports.jobdesk = () => 3;');
+  const target: Record<string, unknown> = {};
+  loadAreas(root, target);
+  assert.deepEqual(Object.keys(target), ["jobDeskEvaluateMilestones"]);
+});
 test("duplicate function names across areas fail loudly", () => {
   const root = mkdtempSync(join(tmpdir(), "desk-loader-"));
   area(root, "one", 'exports.desk_same = () => 1;');
