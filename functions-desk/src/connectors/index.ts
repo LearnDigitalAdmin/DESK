@@ -1,12 +1,13 @@
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import type {
-  ResolveEntityIn, ResolveEntityOut, SyncPayoutAccountsIn, SyncPayoutAccountsOut, ValidateImportIn, ValidateImportOut,
+  AssetWriteIn, AssetWriteOut, ResolveEntityIn, ResolveEntityOut, SyncPayoutAccountsIn, SyncPayoutAccountsOut, ValidateImportIn, ValidateImportOut,
 } from "../contract.js";
 import { DESK_COLLECTIONS } from "../contract.js";
 
 import { deskCallable } from "./common.js";
 import { defaultDeps } from "./deps.js";
 import { resolveEntity, validateImport } from "./resolve.js";
+import { assetWrite } from "./assets.js";
 import { syncPayoutAccounts } from "./payout.js";
 import { executePaidTicket } from "./tickets.js";
 import { BUNDLE_SECRETS } from "../kernel/secretsBundle.js";
@@ -19,6 +20,11 @@ export const desk_resolveEntity = deskCallable<ResolveEntityIn, ResolveEntityOut
 export const desk_validateImport = deskCallable<ValidateImportIn, ValidateImportOut>(
   { timeoutSeconds: 120 },
   (uid, data) => validateImport(defaultDeps(), uid, data),
+);
+
+export const desk_assetWrite = deskCallable<AssetWriteIn, AssetWriteOut>(
+  { timeoutSeconds: 90 },
+  (uid, data) => assetWrite(defaultDeps(), uid, data),
 );
 
 export const desk_syncPayoutAccounts = deskCallable<SyncPayoutAccountsIn, SyncPayoutAccountsOut>(

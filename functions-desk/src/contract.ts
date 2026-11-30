@@ -257,13 +257,23 @@ export const summaryExport = (kind: string): string => `Export ${kind}`;
  */
 export type DelegateAction =
   | "entity_info" | "validate_records" | "commit_records"
-  | "schedule_sms" | "send_sms_now" | "run_report" | "export_data" | "list_tenants" | "compliance_report";
+  | "schedule_sms" | "send_sms_now" | "run_report" | "export_data" | "list_tenants" | "compliance_report"
+  /** PMS apiVersion 2: the writes the Plot Yangu screens used to make straight into users/{asset}/... */
+  | "upsert_property" | "create_tenant" | "update_tenant" | "delete_tenant" | "create_invoice" | "attach_invoice_pdf";
+/** The V2 write actions desk_assetWrite may relay. Everything else goes through its own callable. */
+export const ASSET_WRITE_ACTIONS = ["upsert_property", "create_tenant", "update_tenant", "delete_tenant", "create_invoice", "attach_invoice_pdf"] as const;
+export type AssetWriteAction = (typeof ASSET_WRITE_ACTIONS)[number];
 export interface DelegateRequest {
   action: DelegateAction;
   entityCode: string;          // SMC-0042 | KNEC code | PYL-0007
   agentCode: string;           // AGT-00012
   requestId: string;           // idempotency: a repeated requestId must not repeat the effect
   payload: Record<string, unknown>;
+  /** PMS multi-user. 2 = scoped, stamped, counter-id writes. Absent = the original behaviour. */
+  apiVersion?: 1 | 2;
+  /** Optional on every action (apiVersion 2). Without them the delegate acts at head-office scope only. */
+  officeId?: string;
+  propertyId?: string;
 }
 export interface DelegateError { code: string; message: string }
 export type DelegateResponse<T> = { ok: true; result: T } | { ok: false; error: DelegateError };
@@ -293,7 +303,22 @@ export interface SupportAgentOut { ok: boolean }
 export interface SupportAgentView { agentCode: string; name: string; addedAt: number }
 export interface ListSupportAgentsOut { agents: SupportAgentView[] }
 
+/**
+ * Plot Yangu asset writes for a landlord account the agent is authorised on (the landlord added the agent's desk code to
+ * supportAgents). The server relays to the PMS delegate with apiVersion 2; the delegate scopes, stamps, allocates ids and gates money.
+ */
+export interface AssetWriteIn {
+  entityCode: string;                                   // PYL-0007
+  action: AssetWriteAction;
+  officeId?: string; propertyId?: string;
+  payload: Record<string, unknown>;
+  /** The client generates one per user action and re-sends the SAME one on a retry. */
+  requestId: string;
+}
+export interface AssetWriteOut { result: unknown }
+
 export interface DeskCallableMap {
+  desk_assetWrite: { in: AssetWriteIn; out: AssetWriteOut };
   desk_applyAgent: { in: ApplyAgentIn; out: ApplyAgentOut };
   desk_resolveEntity: { in: ResolveEntityIn; out: ResolveEntityOut };
   desk_requestAccess: { in: RequestAccessIn; out: RequestAccessOut };
@@ -346,7 +371,7 @@ export const DESK_CALLABLES = [
   "desk_listRequests", "desk_updateRequest", "desk_createRequest",
   "desk_top_requestOtp", "desk_top_listDesks", "desk_top_getDesk", "desk_top_getDoc",
   "desk_top_setDeskStatus", "desk_top_setRank", "desk_top_listPayables", "desk_top_payout",
-  "desk_getEntityInfo", "desk_runReport", "desk_exportData", "desk_listTenants", "desk_reportProperties",
+  "desk_getEntityInfo", "desk_runReport", "desk_exportData", "desk_listTenants", "desk_reportProperties", "desk_assetWrite",
   "desk_net_options", "desk_net_invite", "desk_net_decide", "desk_net_team", "desk_net_dashboard",
 ] as const;
 

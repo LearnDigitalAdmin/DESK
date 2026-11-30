@@ -10,7 +10,7 @@ import type {
   CreateRequestIn, ListMyDocsIn, ListRequestsIn, SyncEmailIn, SyncPayoutAccountsIn, TopGetDeskIn, TopGetDocIn,
   TopListDesksIn, TopListPayablesIn, TopPayoutIn, TopRequestOtpIn, TopSetDeskStatusIn, TopSetRankIn,
   UpdateRequestIn, UploadDocIn,
-  ApplyAgentIn, ChargeTicketIn, DeskCallableMap, DeskCallableName, EndSessionIn, GetEarningsIn,
+  ApplyAgentIn, AssetWriteIn, ChargeTicketIn, DeskCallableMap, DeskCallableName, EndSessionIn, GetEarningsIn,
   ConfirmSupportIn, InitiateRentStkIn, LogSupportIn, QuoteServiceIn, RequestAccessIn, RequestActionOtpIn,
   ReportPropertiesIn, ResolveEntityIn, SaveDraftIn, ValidateImportIn, VerifyAccessIn, VerifyActionOtpIn,
 } from "./contract";
@@ -59,6 +59,7 @@ export const deskApi = {
   verifyActionOtp: (i: VerifyActionOtpIn) => callDesk("desk_verifyActionOtp", i),
   endSession: (i: EndSessionIn) => callDesk("desk_endSession", i),
   validateImport: (i: ValidateImportIn) => callDesk("desk_validateImport", i),
+  assetWrite: (i: AssetWriteIn) => callDesk("desk_assetWrite", i),
   quoteService: (i: QuoteServiceIn) => callDesk("desk_quoteService", i),
   reportProperties: (i: ReportPropertiesIn) => callDesk("desk_reportProperties", i),
   saveDraft: (i: SaveDraftIn) => callDesk("desk_saveDraft", i),

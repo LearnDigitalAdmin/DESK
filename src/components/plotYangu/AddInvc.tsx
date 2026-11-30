@@ -3,10 +3,10 @@ import {
   ChevronLeft, ChevronRight, Check, Calculator, Calendar, 
   Zap, Droplets, FileText, X, AlertCircle, Info, Loader2 
 } from 'lucide-react';
-import { assetsService, deskOriginStamp, normalizeBillingMode, type Asset, type Property, type Tenant } from '../../services/Assets';
-import { Timestamp, setDoc, doc } from 'firebase/firestore';
+import { assetsService, normalizeBillingMode, type Asset, type Property, type Tenant } from '../../services/Assets';
+import { Timestamp } from 'firebase/firestore';
+import { assetWrite } from '../../services/assetWrite';
 import { PaymentSuccessHandler } from '../../services/PaymentsSuccess';
-import { db } from '../../services/firebaseService';
 
 /** Sentinel tenant selection meaning "one rent invoice per active tenant in the property" (mirrors Plot Yangu). */
 const ALL_TENANTS_ID = -1;
@@ -298,11 +298,39 @@ const AddInvoiceModal: React.FC<AddInvoiceModalProps> = ({
     const powerAmount = input.includeUtilities ? calculateTotals().powerAmount : 0;
     const totalAmount = input.rentAmount + waterAmount + powerAmount + input.otherCharges;
 
-    const invoiceNumber = `INV-${Date.now()}`;
-    const id = await assetsService.getNextInvoiceId(asset.id);
-    // The property's owner id travels with every invoice of that property.
+    // The delegate allocates the id from the shared counter, numbers the invoice (INV-{office}-{month}-{seq}) and runs it through the invoice gate:
+    // the same invoice again is a duplicate (no second invoice), a different total for the same tenant and month is held for the owner to decide.
+    const created = await assetWrite<{ result: 'created' | 'duplicate' | 'conflict'; invoiceId?: number; invoiceNumber?: string }>(asset.id, 'create_invoice', {
+      propertyId: formData.propertyId,
+      tenantId: input.tenantId,
+      billingMonth: formData.billingMonth,
+      dueDate: formData.dueDate || null,
+      rentAmount: input.rentAmount,
+      waterAmount,
+      powerAmount,
+      otherCharges: input.otherCharges,
+      otherChargesDescription: input.otherChargesDescription || '',
+      tenantName: input.tenantName || '',
+      tenantEmail: input.tenantEmail || '',
+      tenantPhone: input.tenantPhone || '',
+      propertyName: formData.propertyName || property?.name || '',
+      waterCurrentReading: input.includeUtilities ? formData.waterCurrentReading : 0,
+      waterPreviousReading: input.includeUtilities ? formData.waterPreviousReading : 0,
+      waterStandingFee: input.includeUtilities && formData.includeWaterStanding ? formData.waterStandingFee : 0,
+      waterUnitPrice: input.includeUtilities ? formData.waterUnitPrice : 0,
+      powerCurrentReading: input.includeUtilities && formData.includePower ? formData.powerCurrentReading : 0,
+      powerPreviousReading: input.includeUtilities && formData.includePower ? formData.powerPreviousReading : 0,
+      powerUnitPrice: input.includeUtilities && formData.includePower ? formData.powerUnitPrice : 0,
+    }, { propertyId: formData.propertyId });
+    if (created.result === 'conflict') {
+      throw new Error('An invoice for this tenant and month already exists with a different amount. The account owner has been asked to decide which one stands.');
+    }
+    if (created.result === 'duplicate') return created.invoiceId as number;   // already invoiced: nothing more to create
+    const id = created.invoiceId as number;
+    const invoiceNumber = created.invoiceNumber as string;
     const ownerId = await assetsService.ensurePropertyOwnerId(asset.id, formData.propertyId);
 
+    // For the PDF only: the delegate already holds the real document.
     const invoiceDataWithoutPDF = {
       id,
       invoiceNumber,
@@ -331,14 +359,13 @@ const AddInvoiceModal: React.FC<AddInvoiceModalProps> = ({
       otherChargesDescription: input.otherChargesDescription,
       totalAmount,
       amountPaid: 0,
-      arrears: 0,
+      arrears: totalAmount,
       isPaid: false,
       pdfStatus: "pending",
       pdfUrl: "",
       dueDate: formData.dueDate,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
-      ...deskOriginStamp()
     };
 
     const companyInfo = {
@@ -364,14 +391,11 @@ const AddInvoiceModal: React.FC<AddInvoiceModalProps> = ({
       pdfUrl = "";
     }
 
-    const finalInvoiceData = {
-      ...invoiceDataWithoutPDF,
-      pdfUrl,
-      pdfStatus: pdfUrl ? "pending" : "failed"
-    };
-
-    const invoiceRef = doc(db, "users", asset.id, "invoices", id.toString());
-    await setDoc(invoiceRef, finalInvoiceData);
+    // Only the receipt link goes back; the amounts and the paid flag belong to the invoice gate.
+    if (pdfUrl) {
+      await assetWrite(asset.id, 'attach_invoice_pdf', { invoiceId: String(id), pdfUrl, pdfStatus: 'pending' }, { propertyId: formData.propertyId })
+        .catch((e) => console.error('Could not attach the invoice PDF:', e));
+    }
     return id;
   };
 

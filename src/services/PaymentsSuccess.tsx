@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage} from './firebaseService';
+import { assetWrite } from './assetWrite';
 import { generateInvoicePDF, type InvoiceWithDetails, type Property } from './PDF';
 import type { Invoice } from '../components/plotYangu/AddInvc';
 
@@ -57,7 +58,7 @@ export class PaymentSuccessHandler {
 
       // Extract data from transaction (supporting both direct properties and metadata object)
       const amount = transaction.amount;
-      const arrears = transaction.arrears;
+      void transaction.arrears;   // no longer written here: the invoice gate owns the money fields
       const reference = transaction.reference;
       const invoiceId = transaction.metadata?.invoiceId || transaction.invoiceId;
       const agentId = transaction.metadata?.agentId || transaction.agentId || transaction.userId;
@@ -88,22 +89,14 @@ export class PaymentSuccessHandler {
         reference
       );
 
-      // 3. Prepare batch write
+      // 3. The receipt goes onto the invoice through the PMS delegate. The money itself (isPaid, amountPaid, arrears, paidDate) was already
+      //    recorded by PAY through the payment gate when Paystack confirmed the payment: DESK never writes those fields.
+      await assetWrite(agentId, 'attach_invoice_pdf', {
+        invoiceId: String(invoiceId), pdfUrl, pdfStatus: 'ready', paymentReference: reference,
+      }, { propertyId: (invoice as { propertyId?: number }).propertyId });
+
+      // 4. Upload record for the cyber dashboard: DESK's own collection (agents/...), not the landlord's data
       const batch = writeBatch(db);
-
-      // 4. Update invoice
-      const invoiceRef = doc(db, 'users', agentId, 'invoices', invoiceId);
-      batch.update(invoiceRef, {
-        isPaid: true,
-        amountPaid: amount,
-        arrears: arrears,
-        paidDate: serverTimestamp(),
-        pdfUrl: pdfUrl,
-        paymentReference: reference,
-        updatedAt: serverTimestamp()
-      });
-
-      // 5. Create upload record for cyber dashboard
       const uploadRef = doc(collection(db, 'agents', firestoreUserId, 'uploads'));
       const uploadData = {
         name: userName,
@@ -120,16 +113,6 @@ export class PaymentSuccessHandler {
         createdAt: serverTimestamp()
       };
       batch.set(uploadRef, uploadData);
-
-      // 6. Update tenant's last payment date
-      const tenantRef = doc(db, 'users', agentId, 'tenants', invoice.tenantId.toString());
-      batch.update(tenantRef, {
-        lastPaymentDate: serverTimestamp(),
-        lastPaymentAmount: amount,
-        updatedAt: serverTimestamp()
-      });
-
-      // 7. Commit all changes atomically
       await batch.commit();
 
       console.log('Payment success handler completed successfully');

@@ -1,23 +1,10 @@
-import { 
-  collection, 
-  doc, 
-  getDoc, 
-  getDocs, 
-  setDoc, 
-  query, 
-  where,
-  Timestamp,
-  updateDoc,
-  orderBy,
-  limit,
-  writeBatch,
-  deleteDoc,
-  runTransaction} from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, where, Timestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functionsAfrica as functions } from './firebaseService';
 import { checkSafaricomPhone } from '../utils/safaricom';
+import { assetWrite, assetWriteMessage } from './assetWrite';
 import {
-  MAX_UNITS_PER_PROPERTY, unitSizeCode, validateUnitSpecs,
+  validateUnitSpecs,
   normalizeUnitType, normalizeUnitSize, normalizeUnitCondition, normalizeUnitStatus,
   type UnitType, type UnitSize, type UnitCondition, type UnitStatus, type UnitSpec
 } from './Units';
@@ -130,6 +117,10 @@ export interface PropertyInput {
   ownerPhone?: string;
   /** REQUIRED when creating a property: the units to create. maxUnits becomes their total. */
   units?: UnitSpec[];
+  /** Agency accounts: the office the new property belongs to. Absent = head office. */
+  officeId?: string;
+  /** Send the SAME id when retrying one user action, so a retry never creates a second property. */
+  requestId?: string;
 }
 
 export interface Tenant {
@@ -296,206 +287,62 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
   //   }
   // }
 
-    /**
-   * Get next property ID using Firestore counter
-   */
-
-private async getNextPropertyId(userId: string): Promise<number> {
-  const propertiesRef = collection(db, "users", userId, "properties");
-  
-  // Query the last document by ID (assuming ID is numeric)
-  const q = query(propertiesRef, orderBy("id", "desc"), limit(1));
-  const querySnapshot = await getDocs(q);
-
-  let nextId = 111; // Starting ID if none exist
-
-  if (!querySnapshot.empty) {
-    const lastDoc = querySnapshot.docs[0];
-    const lastId = lastDoc.data().id;
-    nextId = (typeof lastId === "number" ? lastId : parseInt(lastId, 10)) + 1;
-  }
-
-  return nextId;
-}
-
-public async getNextInvoiceId(userId: string): Promise<number> {
-  const propertiesRef = collection(db, "users", userId, "invoices");
-  
-  // Query the last document by ID (assuming ID is numeric)
-  const q = query(propertiesRef, orderBy("id", "desc"), limit(1));
-  const querySnapshot = await getDocs(q);
-
-  let nextId = 1111111; // Starting ID if none exist
-
-  if (!querySnapshot.empty) {
-    const lastDoc = querySnapshot.docs[0];
-    const lastId = lastDoc.data().id;
-    nextId = (typeof lastId === "number" ? lastId : parseInt(lastId, 10)) + 1;
-  }
-
-  return nextId;
-}
-
-
   /**
    * Create a new property for an asset
    */
   async createProperty(propertyData: PropertyInput, pId: string): Promise<Property> {
     try {
       const ownerCheck = checkSafaricomPhone(propertyData.ownerPhone);
-      if (!ownerCheck.ok) {
-        throw new Error(`Owner phone: ${ownerCheck.message}`);
-      }
-
+      if (!ownerCheck.ok) throw new Error(`Owner phone: ${ownerCheck.message}`);
       const unitSpecs = propertyData.units || [];
       const unitProblem = validateUnitSpecs(unitSpecs);
-      if (unitProblem) {
-        throw new Error(`Units: ${unitProblem}`);
-      }
-      const totalUnits = unitSpecs.reduce((sum, u) => sum + u.count, 0);
+      if (unitProblem) throw new Error(`Units: ${unitProblem}`);
 
-      const propertyId = await this.getNextPropertyId(propertyData.userId);
-      
-      const propertyRef = doc(db, 'users', propertyData.userId, 'properties', propertyId.toString());
-
-      // Every property carries a unique PYP-NNNN owner id from the moment it exists in Firestore.
-      const ownerId = await this.allocateOwnerId(propertyData.userId, propertyId);
-      
-      const property = {
-        id: propertyId,
-        localId: propertyId,
-        userId: propertyData.userId,
-        agentId: pId,
-        companyId: propertyData.companyId || null,
-        name: propertyData.name,
-        address: propertyData.address || '',
-        description: propertyData.description || '',
-        image: propertyData.image || '',
-        agentCommissionRate: propertyData.agentCommissionRate || 0,
-        maxUnits: totalUnits,
-        billingMode: normalizeBillingMode(propertyData.billingMode),
-        ownerId,
-        ownerPhone: ownerCheck.e164,
-        isRestricted: false,
-        createdAt: Timestamp.now(),
-        updatedAt: Timestamp.now(),
-        ...deskOriginStamp()
-      };
-      
-      await setDoc(propertyRef, property);
-
-      // No property without its units: if they cannot be written, take the property back out.
-      try {
-        await this.writeUnits(propertyData.userId, propertyId, ownerId, unitSpecs);
-      } catch (unitError) {
-        await deleteDoc(propertyRef).catch(() => {});
-        throw unitError;
-      }
-      
-      console.log('Property created successfully:', property);
-      
-      return property as Property;
+      // The delegate allocates the id (shared counter), the PYP-NNNN owner id and the units, and stamps all of it. One call, one effect.
+      const out = await assetWrite<{ propertyId: number; ownerId: string; units: number }>(propertyData.userId, 'upsert_property', {
+        name: propertyData.name, address: propertyData.address || '', description: propertyData.description || '', image: propertyData.image || '',
+        agentCommissionRate: propertyData.agentCommissionRate || 0, billingMode: normalizeBillingMode(propertyData.billingMode), ownerPhone: ownerCheck.e164, units: unitSpecs,
+      }, { officeId: propertyData.officeId }, propertyData.requestId);
+      const now = Timestamp.now();
+      return {
+        id: out.propertyId, localId: out.propertyId, userId: propertyData.userId, agentId: pId, companyId: propertyData.companyId || null, name: propertyData.name,
+        address: propertyData.address || '', description: propertyData.description || '', image: propertyData.image || '', agentCommissionRate: propertyData.agentCommissionRate || 0,
+        maxUnits: unitSpecs.reduce((sum, u) => sum + u.count, 0), billingMode: normalizeBillingMode(propertyData.billingMode), ownerId: out.ownerId, ownerPhone: ownerCheck.e164,
+        isRestricted: false, createdAt: now, updatedAt: now,
+      } as unknown as Property;
     } catch (error: any) {
       console.error('Error creating property:', error);
       if (typeof error?.message === 'string' && (error.message.startsWith('Owner phone:') || error.message.startsWith('Units:'))) throw error;
-      throw new Error('Failed to create property. Please try again.');
+      throw new Error(assetWriteMessage(error, 'Failed to create property. Please try again.'));
     }
-  }
-
-  /** Asks the server for the next PYP-NNNN id. Idempotent per property, so a retry returns the same id. */
-  private async allocateOwnerId(userId: string, propertyId: number): Promise<string> {
-    const allocate = httpsCallable<{ userId: string; propertyId: number }, { ownerId: string }>(functions, 'allocatePropertyOwnerId');
-    const res = await allocate({ userId, propertyId });
-    const ownerId = res.data?.ownerId;
-    if (typeof ownerId !== 'string' || !/^PYP-\d{4,}$/.test(ownerId)) {
-      throw new Error('Could not allocate an owner ID. Please try again.');
-    }
-    return ownerId;
   }
 
   /**
-   * The PYP-NNNN owner id of a property. Properties created before owner ids existed get one the first time a tenant or
-   * invoice is added to them, so nothing created from now on is ever without it.
+   * The PYP-NNNN owner id of a property (read only). The delegate gives every property one when it is created and tops it up the first time
+   * a tenant or invoice is added to an older property, so this never writes.
    */
   public async ensurePropertyOwnerId(userId: string, propertyId: number): Promise<string> {
-    const propertyRef = doc(db, 'users', userId, 'properties', propertyId.toString());
-    const snap = await getDoc(propertyRef);
+    const snap = await getDoc(doc(db, 'users', userId, 'properties', propertyId.toString()));
     const existing = snap.data()?.ownerId;
-    if (typeof existing === 'string' && /^PYP-\d{4,}$/.test(existing)) return existing;
-
-    const ownerId = await this.allocateOwnerId(userId, propertyId);
-    if (snap.exists()) await updateDoc(propertyRef, { ownerId });
-    return ownerId;
+    return typeof existing === 'string' && /^PYP-\d{4,}$/.test(existing) ? existing : '';
   }
 
-  /**
-   * Update an existing property
-   */
+  /** Update an existing property (scoped to that property: its own office applies) */
   async updateProperty(userId: string, propertyId: number, updates: Partial<PropertyInput>): Promise<void> {
     try {
-      const propertyRef = doc(db, 'users', userId, 'properties', propertyId.toString());
-
-      const { ownerPhone, ...rest } = updates;
-      let ownerPhoneUpdate: { ownerPhone: string } | Record<string, never> = {};
+      const { ownerPhone, userId: _u, units: _units, maxUnits: _m, companyId: _c, requestId: _r, officeId: _o, ...rest } = updates; void _u; void _units; void _m; void _c; void _r; void _o;
+      const payload: Record<string, unknown> = { propertyId, ...rest };
       if (ownerPhone !== undefined) {
         const ownerCheck = checkSafaricomPhone(ownerPhone);
         if (!ownerCheck.ok) throw new Error(`Owner phone: ${ownerCheck.message}`);
-        ownerPhoneUpdate = { ownerPhone: ownerCheck.e164 };
+        payload.ownerPhone = ownerCheck.e164;
       }
-      
-      await updateDoc(propertyRef, {
-        ...rest,
-        ...ownerPhoneUpdate,
-        ...(updates.billingMode !== undefined ? { billingMode: normalizeBillingMode(updates.billingMode) } : {}),
-        updatedAt: Timestamp.now(),
-        ...deskUpdateStamp()
-      });
+      if (updates.billingMode !== undefined) payload.billingMode = normalizeBillingMode(updates.billingMode);
+      await assetWrite(userId, 'upsert_property', payload, { propertyId });
     } catch (error: any) {
       console.error('Error updating property:', error);
       if (typeof error?.message === 'string' && error.message.startsWith('Owner phone:')) throw error;
-      throw new Error('Failed to update property. Please try again.');
-    }
-  }
-
-  /** Writes the units of a new property. Ids are propertyId * 1000 + n; numbers are BS-01, BS-02 ... per size. */
-  private async writeUnits(userId: string, propertyId: number, ownerId: string, specs: UnitSpec[]): Promise<void> {
-    const perSize: Record<string, number> = {};
-    const docs: { id: number; data: Record<string, unknown> }[] = [];
-    let seq = 0;
-    for (const spec of specs) {
-      for (let i = 0; i < spec.count; i++) {
-        seq++;
-        if (seq > MAX_UNITS_PER_PROPERTY) throw new Error(`Units: A property can have at most ${MAX_UNITS_PER_PROPERTY} units`);
-        const size = normalizeUnitSize(spec.unitSize);
-        perSize[size] = (perSize[size] || 0) + 1;
-        const id = propertyId * 1000 + seq;
-        docs.push({
-          id,
-          data: {
-            id,
-            localId: id,
-            userId,
-            propertyId,
-            ownerId,
-            unitNumber: `${unitSizeCode(size)}-${String(perSize[size]).padStart(2, '0')}`,
-            unitType: normalizeUnitType(spec.unitType),
-            unitSize: size,
-            condition: normalizeUnitCondition(spec.condition),
-            status: 'vacant',
-            isOccupied: false,
-            rentAmount: spec.rentAmount,
-            depositAmount: spec.depositAmount || 0,
-            ...deskOriginStamp()
-          }
-        });
-      }
-    }
-    for (let i = 0; i < docs.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const u of docs.slice(i, i + 400)) {
-        batch.set(doc(db, 'users', userId, 'properties', propertyId.toString(), 'units', u.id.toString()), u.data);
-      }
-      await batch.commit();
+      throw new Error(assetWriteMessage(error, 'Failed to update property. Please try again.'));
     }
   }
 
@@ -527,105 +374,46 @@ public async getNextInvoiceId(userId: string): Promise<number> {
    */
   async createTenant(tenantData: TenantInput): Promise<Tenant> {
     try {
-      if (tenantData.unitId == null) {
-        throw new Error('Select a vacant unit for this tenant.');
-      }
-      const tenantRef = doc(db, 'users', tenantData.userId, 'tenants', tenantData.id.toString());
-      const unitRef = doc(db, 'users', tenantData.userId, 'properties', tenantData.propertyId.toString(), 'units', tenantData.unitId.toString());
-      
-      // The property's owner id travels with every tenant of that property.
-      const ownerId = await this.ensurePropertyOwnerId(tenantData.userId, tenantData.propertyId);
-
-      const tenant = await runTransaction(db, async (tx) => {
-        // The tenant ID is the National ID. Never silently overwrite an existing tenant document that reuses it.
-        if ((await tx.get(tenantRef)).exists()) {
-          throw new Error(`A tenant with ID ${tenantData.id} already exists for this asset.`);
-        }
-
-        const unitSnap = await tx.get(unitRef);
-        const unit = unitSnap.data();
-        if (!unitSnap.exists() || !unit || unit.propertyId !== tenantData.propertyId) {
-          throw new Error('Unit does not belong to this property.');
-        }
-        if (unit.status === 'maintenance') {
-          throw new Error(`Unit ${unit.unitNumber} is under maintenance.`);
-        }
-        if (unit.status !== 'vacant') {
-          throw new Error(`Unit ${unit.unitNumber} is already occupied.`);
-        }
-
-        const newTenant = {
-          id: tenantData.id,
-          localId: tenantData.id,
-          propertyId: tenantData.propertyId,
-          ownerId,
-          userId: tenantData.userId,
-          name: tenantData.name,
-          phone: tenantData.phone || '',
-          email: tenantData.email || '',
-          unitId: tenantData.unitId,
-          unitNumber: unit.unitNumber,
-          rentAmount: unit.rentAmount,
-          standingFees: tenantData.standingFees || 0,
-          depositAmount: tenantData.depositAmount ?? unit.depositAmount ?? 0,
-          leaseStart: tenantData.leaseStart || null,
-          leaseEnd: tenantData.leaseEnd || null,
-          isActive: true,
-          isRestricted: false,
-          createdAt: Timestamp.now(),
-          updatedAt: Timestamp.now(),
-          ...deskOriginStamp()
-        };
-
-        tx.set(tenantRef, newTenant);
-        tx.update(unitRef, { status: 'occupied', isOccupied: true, ...deskUpdateStamp() });
-        return newTenant;
-      });
-      
-      return tenant as Tenant;
+      if (tenantData.unitId == null) throw new Error('Select a vacant unit for this tenant.');
+      // One transaction in the delegate takes the unit and writes the tenant (stamped, with the property's office and agents).
+      const out = await assetWrite<{ tenantId: number; unitNumber: string }>(tenantData.userId, 'create_tenant', {
+        id: tenantData.id, propertyId: tenantData.propertyId, unitId: tenantData.unitId, name: tenantData.name, phone: tenantData.phone || '', email: tenantData.email || '',
+        standingFees: tenantData.standingFees || 0, ...(tenantData.depositAmount !== undefined ? { depositAmount: tenantData.depositAmount } : {}),
+        leaseStart: tenantData.leaseStart || null, leaseEnd: tenantData.leaseEnd || null,
+      }, { propertyId: tenantData.propertyId });
+      const snap = await getDoc(doc(db, 'users', tenantData.userId, 'tenants', String(out.tenantId)));   // read back what the delegate wrote
+      return (snap.exists() ? snap.data() : { ...tenantData, unitNumber: out.unitNumber, isActive: true }) as Tenant;
     } catch (error: any) {
       console.error('Error creating tenant:', error);
-      if (typeof error?.message === 'string' && /already exists|^Unit |^Select a vacant|already occupied/.test(error.message)) throw error;
-      throw new Error('Failed to create tenant. Please try again.');
+      if (typeof error?.message === 'string' && /^Select a vacant/.test(error.message)) throw error;
+      throw new Error(assetWriteMessage(error, 'Failed to create tenant. Please try again.'));
     }
   }
 
   /** Deletes a tenant and sets the unit they leased back to vacant (a unit under maintenance is left alone). */
   async deleteTenant(userId: string, tenant: { id: number; propertyId: number; unitId?: number | null }): Promise<void> {
     try {
-      const tenantRef = doc(db, 'users', userId, 'tenants', tenant.id.toString());
-      const unitRef = tenant.unitId != null
-        ? doc(db, 'users', userId, 'properties', tenant.propertyId.toString(), 'units', tenant.unitId.toString())
-        : null;
-
-      await runTransaction(db, async (tx) => {
-        const unitSnap = unitRef ? await tx.get(unitRef) : null;
-        tx.delete(tenantRef);
-        if (unitRef && unitSnap?.exists() && unitSnap.data()?.status === 'occupied') {
-          tx.update(unitRef, { status: 'vacant', isOccupied: false, ...deskUpdateStamp() });
-        }
-      });
+      await assetWrite(userId, 'delete_tenant', { tenantId: String(tenant.id) }, { propertyId: tenant.propertyId });
     } catch (error) {
       console.error('Error deleting tenant:', error);
-      throw new Error('Failed to delete tenant. Please try again.');
+      throw new Error(assetWriteMessage(error, 'Failed to delete tenant. Please try again.'));
     }
   }
 
   /**
-   * Update an existing tenant
+   * Update an existing tenant. Only the fields the delegate lets a desk change are sent.
    */
   async updateTenant(userId: string, tenantId: string, updates: Partial<TenantInput>): Promise<void> {
     try {
-      const tenantRef = doc(db, 'users', userId, 'tenants', tenantId);
-      
-      await updateDoc(tenantRef, {
-        ...updates,
-        updatedAt: Timestamp.now(),
-        ...deskUpdateStamp()
-      });
+      const tenant = (await getDoc(doc(db, 'users', userId, 'tenants', tenantId))).data();
+      if (!tenant) throw new Error('Tenant not found.');
+      const allowed = ['name', 'phone', 'email', 'standingFees', 'depositAmount', 'leaseStart', 'leaseEnd'] as const;
+      const clean: Record<string, unknown> = {};
+      for (const k of allowed) if ((updates as Record<string, unknown>)[k] !== undefined) clean[k] = (updates as Record<string, unknown>)[k];
+      await assetWrite(userId, 'update_tenant', { tenantId, updates: clean }, { propertyId: tenant.propertyId });
     } catch (error) {
       console.error('Error updating tenant:', error);
-      throw new Error('Failed to update tenant. Please try again.');
+      throw new Error(assetWriteMessage(error, 'Failed to update tenant. Please try again.'));
     }
   }
 

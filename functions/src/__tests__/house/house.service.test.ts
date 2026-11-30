@@ -149,6 +149,29 @@ describe('sendInquiry', () => {
     assert.equal(store.get('users/landlord1').smsSentTotal, 1);
   });
 
+  test("an office on a monthly cap is held to it (Office.smsTokenPolicy); the root's pool pays; a refused SMS gives the cap back", async () => {
+    store.set('users/landlord1/properties/1', { ownerId: 'PYP-0001', name: 'Mirera Heights', address: 'Mirera, Naivasha', officeId: 'nbo' });
+    store.set('users/landlord1/offices/nbo', { id: 'nbo', status: 'active', smsTokenPolicy: { monthlyCap: 3 } });
+    house.clearHouseCaches();
+    const [a, b] = await found('mirera');
+    const month = new Date().toISOString().slice(0, 7);
+    assert.equal((await house.sendInquiry(a, inquirer)).ok, true);                                                     // 2 of 3
+    assert.equal(store.get(`users/landlord1/offices/nbo/smsUsage/${month}`).used, 2);
+    assert.deepEqual(await house.sendInquiry(b, '+254733444556'), { ok: false, reason: 'no_credits' });                        // 2 more would pass the cap of 3
+    assert.equal(tokens(), 8);                                                                                          // nothing charged
+    smsOk = false;
+    store.set('users/landlord1/offices/nbo', { id: 'nbo', status: 'active', smsTokenPolicy: { monthlyCap: 10 } });
+    assert.deepEqual(await house.sendInquiry(b, '+254733444557'), { ok: false, reason: 'failed' });
+    assert.equal(tokens(), 8); assert.equal(store.get(`users/landlord1/offices/nbo/smsUsage/${month}`).used, 2);       // the failed send is refunded in both places
+  });
+
+  test('an office on the shared policy, or head office, is limited only by the pool', async () => {
+    store.set('users/landlord1/properties/1', { ownerId: 'PYP-0001', name: 'Mirera Heights', address: 'Mirera, Naivasha', officeId: 'nbo' });
+    store.set('users/landlord1/offices/nbo', { id: 'nbo', status: 'active', smsTokenPolicy: 'shared' });
+    house.clearHouseCaches();
+    assert.equal((await house.sendInquiry(await unitOf(), inquirer)).ok, true); assert.equal(tokens(), 8);
+  });
+
   test('a longer message costs more: 4 credits for up to 275 characters', async () => {
     store.set('users/landlord1/properties/1', { ownerId: 'PYP-0001', name: 'P'.repeat(150), address: 'Mirera, Naivasha' });
     house.clearHouseCaches();

@@ -263,14 +263,26 @@ export async function sendInquiry(unit: VacantUnit, inquirerE164: string): Promi
   const userRef = db.collection('users').doc(unit.userId);
   const limitRef = db.collection('houseInquiryLimits').doc(`${digits}_${day}`);
 
+  // Multi-user: the credits come out of the ROOT's pool, but an office on a monthly cap (Office.smsTokenPolicy) is held to it.
+  const propRef = userRef.collection('properties').doc(String(unit.propertyId));
+  const month = new Date().toISOString().slice(0, 7);
+  let officeUsageRef: FirebaseFirestore.DocumentReference | null = null;
+
   const reserved = await db.runTransaction(async (tx): Promise<'ok' | 'duplicate' | 'limit' | 'no_credits'> => {
-    const [userSnap, limitSnap] = await Promise.all([tx.get(userRef), tx.get(limitRef)]);
+    const [userSnap, limitSnap, propSnap] = await Promise.all([tx.get(userRef), tx.get(limitRef), tx.get(propRef)]);
+    const officeId = String(propSnap.data()?.officeId || 'HO');
+    const officeRef = officeId !== 'HO' ? userRef.collection('offices').doc(officeId) : null;
+    const usageRef = officeRef ? officeRef.collection('smsUsage').doc(month) : null;
+    const [officeSnap, usageSnap] = officeRef && usageRef ? await Promise.all([tx.get(officeRef), tx.get(usageRef)]) : [null, null];
     const used = (limitSnap.data() ?? {}) as { count?: number; units?: string[] };
     const units = Array.isArray(used.units) ? used.units : [];
     if (units.includes(unitKey)) return 'duplicate';
     if ((used.count ?? 0) >= MAX_INQUIRIES_PER_DAY) return 'limit';
     if ((Number(userSnap.data()?.tokens) || 0) < credits) return 'no_credits';
+    const policy = officeSnap?.data()?.smsTokenPolicy;
+    if (policy && typeof policy === 'object' && Number.isFinite(policy.monthlyCap) && (Number(usageSnap?.data()?.used) || 0) + credits > policy.monthlyCap) return 'no_credits';
     tx.update(userRef, { tokens: FieldValue.increment(-credits) });
+    if (usageRef) { tx.set(usageRef, { used: FieldValue.increment(credits), month }, { merge: true }); officeUsageRef = usageRef; }
     tx.set(limitRef, { phone: digits, day, count: (used.count ?? 0) + 1, units: [...units, unitKey], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     return 'ok';
   });
@@ -284,6 +296,7 @@ export async function sendInquiry(unit: VacantUnit, inquirerE164: string): Promi
         const limitSnap = await tx.get(limitRef);
         const used = (limitSnap.data() ?? {}) as { count?: number; units?: string[] };
         tx.update(userRef, { tokens: FieldValue.increment(credits) });
+        if (officeUsageRef) tx.set(officeUsageRef, { used: FieldValue.increment(-credits) }, { merge: true });
         tx.set(limitRef, { count: Math.max(0, (used.count ?? 1) - 1), units: (used.units ?? []).filter((k) => k !== unitKey) }, { merge: true });
       });
     } catch (error) {
