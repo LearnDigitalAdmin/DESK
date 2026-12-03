@@ -339,6 +339,7 @@ export class FirebaseTenantScreeningService {
 
       snapshot.forEach(doc => {
         const data = doc.data() as Invoice;
+        if ((data as any).deleted === true) return;
         const invoiceDate = data.createdAt ? new Date(data.createdAt) : new Date();
 
         if (invoiceDate >= this.TWELVE_MONTHS_AGO) {
@@ -1209,6 +1210,7 @@ export class FirebaseTenantScreeningService {
       if (snapshot.empty) return null;
 
       const doc = snapshot.docs[0];
+      if (doc.data().deleted === true) return null;
       return { id: doc.id, ...doc.data() } as Tenant;
     } catch (error) {
       console.error(`Error fetching tenant ${localId}:`, error);
@@ -1224,6 +1226,7 @@ export class FirebaseTenantScreeningService {
 
       const tenants: Tenant[] = [];
       snapshot.forEach(doc => {
+        if (doc.data().deleted === true) return;
         tenants.push({ id: doc.id, ...doc.data() } as Tenant);
       });
 

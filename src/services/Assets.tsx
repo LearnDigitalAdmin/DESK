@@ -425,7 +425,7 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
       const propertiesRef = collection(db, 'users', userId, 'properties');
       const snapshot = await getDocs(propertiesRef);
       
-      return snapshot.docs.map(doc => doc.data() as Property);
+      return snapshot.docs.filter(d => d.data().deleted !== true).map(doc => doc.data() as Property);
     } catch (error) {
       console.error('Error fetching properties:', error);
       return [];
@@ -437,7 +437,7 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
    */
   async getInvoicedTenantIdsForMonth(userId: string, billingMonth: string): Promise<Set<number>> {
     const snap = await getDocs(query(collection(db, 'users', userId, 'invoices'), where('billingMonth', '==', billingMonth)));
-    return new Set(snap.docs.map(d => Number(d.data().tenantId)));
+    return new Set(snap.docs.filter(d => d.data().deleted !== true).map(d => Number(d.data().tenantId)));
   }
 
   /**
@@ -449,7 +449,7 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
       const q = query(tenantsRef, where('propertyId', '==', propertyId));
       const snapshot = await getDocs(q);
       
-      return snapshot.docs.map(doc => doc.data() as Tenant);
+      return snapshot.docs.filter(d => d.data().deleted !== true).map(doc => doc.data() as Tenant);
     } catch (error) {
       console.error('Error fetching tenants:', error);
       return [];
@@ -477,12 +477,12 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
         // Get properties count
         const propertiesRef = collection(db, 'users', docSnap.id, 'properties');
         const propertiesSnap = await getDocs(propertiesRef);
-        const propertiesCount = propertiesSnap.size;
+        const propertiesCount = propertiesSnap.docs.filter(d => d.data().deleted !== true).length;
 
         // Get tenants count
         const tenantsRef = collection(db, 'users', docSnap.id, 'tenants');
         const tenantsSnap = await getDocs(tenantsRef);
-        const tenantsCount = tenantsSnap.size;
+        const tenantsCount = tenantsSnap.docs.filter(d => d.data().deleted !== true).length;
 
         // Calculate revenue from invoices
         const invoicesRef = collection(db, 'users', docSnap.id, 'invoices');
@@ -490,7 +490,7 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
         let revenue = 0;
         invoicesSnap.forEach((invoice) => {
           const invoiceData = invoice.data();
-          if (invoiceData.status === 'paid') {
+          if (invoiceData.deleted !== true && invoiceData.status === 'paid') {
             revenue += invoiceData.totalAmount || 0;
           }
         });
@@ -556,12 +556,12 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
       // Get properties count
       const propertiesRef = collection(db, 'users', assetId, 'properties');
       const propertiesSnap = await getDocs(propertiesRef);
-      const propertiesCount = propertiesSnap.size;
+      const propertiesCount = propertiesSnap.docs.filter(d => d.data().deleted !== true).length;
 
       // Get tenants count
       const tenantsRef = collection(db, 'users', assetId, 'tenants');
       const tenantsSnap = await getDocs(tenantsRef);
-      const tenantsCount = tenantsSnap.size;
+      const tenantsCount = tenantsSnap.docs.filter(d => d.data().deleted !== true).length;
 
       // Calculate revenue
       const invoicesRef = collection(db, 'users', assetId, 'invoices');
@@ -569,7 +569,7 @@ async createAsset(formData: AssetFormData, currentUserPId: string): Promise<void
       let revenue = 0;
       invoicesSnap.forEach((invoice) => {
         const invoiceData = invoice.data();
-        if (invoiceData.status === 'paid') {
+        if (invoiceData.deleted !== true && invoiceData.status === 'paid') {
           revenue += invoiceData.amount || 0;
         }
       });
