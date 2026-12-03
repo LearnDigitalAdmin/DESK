@@ -123,6 +123,7 @@ async function lookupByIndex(ownerIds: string[]): Promise<PropertyRef[]> {
   for (let i = 0; i < ownerIds.length; i += 30) {
     const snap = await db.collectionGroup('properties').where('ownerId', 'in', ownerIds.slice(i, i + 30)).get();
     for (const d of snap.docs) {
+      if (d.data().deleted === true) continue;
       const ref = toPropertyRef(d);
       if (ref) found.push(ref);
     }
@@ -139,6 +140,7 @@ async function lookupByScan(ownerIds: string[]): Promise<PropertyRef[]> {
     const snaps = await Promise.all(users.slice(i, i + 25).map((u) => u.collection('properties').get()));
     for (const snap of snaps) {
       for (const d of snap.docs) {
+        if (d.data().deleted === true) continue;
         const ref = toPropertyRef(d);
         if (ref && wanted.has(ref.ownerId)) found.push(ref);
       }

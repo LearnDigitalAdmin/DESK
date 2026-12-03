@@ -245,8 +245,8 @@ export async function findTenantAndInvoice(tenantId: string): Promise<{ tenant: 
       const tenantsRef = userDoc.ref.collection('tenants');
       const tenantSnapshot = await tenantsRef.where('localId', 'in', searchIds).get();
 
-      if (!tenantSnapshot.empty) {
-        const tenantDoc = tenantSnapshot.docs[0];
+      if (tenantSnapshot.docs.some((d) => d.data().deleted !== true)) {
+        const tenantDoc = tenantSnapshot.docs.find((d) => d.data().deleted !== true)!;
         foundTenant = {
           id: tenantDoc.id,
           ...(tenantDoc.data() as any),
@@ -273,8 +273,8 @@ export async function findTenantAndInvoice(tenantId: string): Promise<{ tenant: 
     // Search for unpaid invoices first
     const unpaidSnapshot = await invoicesRef.where('tenantId', 'in', searchIds).where('isPaid', '==', false).get();
 
-    if (!unpaidSnapshot.empty) {
-      const invoiceDoc = unpaidSnapshot.docs[0];
+    if (unpaidSnapshot.docs.some((d) => d.data().deleted !== true)) {
+      const invoiceDoc = unpaidSnapshot.docs.find((d) => d.data().deleted !== true)!;
       foundInvoice = {
         id: invoiceDoc.id,
         ...(invoiceDoc.data() as any),
@@ -673,8 +673,8 @@ export async function handleGetInvoiceId(phone: string, input: string, session: 
         const tenantsRef = userDoc.ref.collection('tenants');
         const tenantSnapshot = await tenantsRef.where('localId', 'in', searchIds).get();
 
-        if (!tenantSnapshot.empty) {
-          const tenantDoc = tenantSnapshot.docs[0];
+        if (tenantSnapshot.docs.some((d) => d.data().deleted !== true)) {
+          const tenantDoc = tenantSnapshot.docs.find((d) => d.data().deleted !== true)!;
           foundTenant = {
             id: tenantDoc.id,
             ...(tenantDoc.data() as any),
@@ -707,8 +707,8 @@ export async function handleGetInvoiceId(phone: string, input: string, session: 
         .where('isPaid', '==', false)
         .get();
 
-      if (!unpaidSnapshot.empty) {
-        const invoiceDoc = unpaidSnapshot.docs[0];
+      if (unpaidSnapshot.docs.some((d) => d.data().deleted !== true)) {
+        const invoiceDoc = unpaidSnapshot.docs.find((d) => d.data().deleted !== true)!;
         foundInvoice = {
           id: invoiceDoc.id,
           ...(invoiceDoc.data() as any),

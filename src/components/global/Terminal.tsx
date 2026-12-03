@@ -77,13 +77,13 @@ const TerminalModal = ({
       const tenantQuery = query(tenantsRef, where('localId', 'in', searchIds));
       const tenantSnapshot = await getDocs(tenantQuery);
 
-      if (tenantSnapshot.empty) {
+      if (!tenantSnapshot.docs.some((d) => d.data().deleted !== true)) {
         setError(`No tenant found with ID: ${tenantId}`);
         setLoading(false);
         return;
       }
 
-      const tenantDoc = tenantSnapshot.docs[0];
+      const tenantDoc = tenantSnapshot.docs.find((d) => d.data().deleted !== true)!;
       const tenantData = tenantDoc.data();
       const tenantLocalId = tenantData.localId || tenantData.id;
 
@@ -100,18 +100,18 @@ const TerminalModal = ({
         where('tenantId', 'in', queryIds),
         where('isPaid', '==', false),
         orderBy('dueDate', 'desc'),
-        limit(1)
+        limit(10)
       );
 
       const invoiceSnapshot = await getDocs(invoiceQuery);
 
-      if (invoiceSnapshot.empty) {
+      if (!invoiceSnapshot.docs.some((d) => d.data().deleted !== true)) {
         setError(`No unpaid invoices found for tenant ID: ${tenantId}`);
         setLoading(false);
         return;
       }
 
-      const invoiceDoc = invoiceSnapshot.docs[0];
+      const invoiceDoc = invoiceSnapshot.docs.find((d) => d.data().deleted !== true)!;
       const invoiceData = invoiceDoc.data() as Invoice;
 
       // Get property name
@@ -163,13 +163,13 @@ const TerminalModal = ({
       const tenantQuery = query(tenantsCollectionGroup, where('localId', 'in', searchIds));
       const tenantSnapshot = await getDocs(tenantQuery);
 
-      if (tenantSnapshot.empty) {
+      if (!tenantSnapshot.docs.some((d) => d.data().deleted !== true)) {
         setError(`No tenant found with ID: ${tenantId}`);
         setLoading(false);
         return;
       }
 
-      const tenantDoc = tenantSnapshot.docs[0];
+      const tenantDoc = tenantSnapshot.docs.find((d) => d.data().deleted !== true)!;
       const tenantData = tenantDoc.data();
       const tenantLocalId = tenantData.localId || tenantData.id;
       
@@ -189,18 +189,18 @@ const TerminalModal = ({
         where('tenantId', 'in', queryIds),
         where('isPaid', '==', false),
         orderBy('dueDate', 'desc'),
-        limit(1)
+        limit(10)
       );
 
       const invoiceSnapshot = await getDocs(invoiceQuery);
 
-      if (invoiceSnapshot.empty) {
+      if (!invoiceSnapshot.docs.some((d) => d.data().deleted !== true)) {
         setError(`No unpaid invoices found for tenant ID: ${tenantId}`);
         setLoading(false);
         return;
       }
 
-      const invoiceDoc = invoiceSnapshot.docs[0];
+      const invoiceDoc = invoiceSnapshot.docs.find((d) => d.data().deleted !== true)!;
       const invoiceData = invoiceDoc.data() as Invoice;
 
       // Get property name from the extracted asset ID
