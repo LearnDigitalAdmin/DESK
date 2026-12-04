@@ -8,7 +8,7 @@ import { DESK_REGION } from "./contract";
 import type {
   NetDecideIn, NetInviteIn, NetOptionsIn, NetTeamIn,
   CreateRequestIn, ListMyDocsIn, ListRequestsIn, SyncEmailIn, SyncPayoutAccountsIn, TopGetDeskIn, TopGetDocIn,
-  TopListDesksIn, TopListPayablesIn, TopPayoutIn, TopRequestOtpIn, TopSetDeskStatusIn, TopSetRankIn,
+  TopListDesksIn, TopListPayablesIn, TopPayoutIn, TopRequestOtpIn, TopSetDeskStatusIn, TopSetRankIn, TopGetPlanIn, TopSetPlanIn,
   UpdateRequestIn, UploadDocIn,
   ApplyAgentIn, AssetWriteIn, ChargeTicketIn, DeskCallableMap, DeskCallableName, EndSessionIn, GetEarningsIn,
   ConfirmSupportIn, InitiateRentStkIn, LogSupportIn, QuoteServiceIn, RequestAccessIn, RequestActionOtpIn,
@@ -89,6 +89,8 @@ export const deskApi = {
     getDoc: (i: TopGetDocIn) => callDesk("desk_top_getDoc", i),
     setDeskStatus: (i: TopSetDeskStatusIn) => callDesk("desk_top_setDeskStatus", i),
     setRank: (i: TopSetRankIn) => callDesk("desk_top_setRank", i),
+    getPlan: (i: TopGetPlanIn) => callDesk("desk_top_getPlan", i),
+    setPlan: (i: TopSetPlanIn) => callDesk("desk_top_setPlan", i),
     listPayables: (i: TopListPayablesIn = {}) => callDesk("desk_top_listPayables", i),
     payout: (i: TopPayoutIn) => callDesk("desk_top_payout", i),
   },

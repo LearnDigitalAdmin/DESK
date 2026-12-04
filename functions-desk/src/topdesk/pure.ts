@@ -1,12 +1,12 @@
 /** Pure top-desk logic: OTP summary round-trips, input narrowing and search. */
 import {
-  DESK_TOP_CODE, summaryTopPayout, summaryTopRank, summaryTopStatus,
+  DESK_TOP_CODE, summaryTopPayout, summaryTopPlan, summaryTopRank, summaryTopStatus,
   type AgentStatus, type DeskSummaryRow, type Rank, type TopAction,
 } from "../contract.js";
 import { DeskError } from "../errors.js";
 import type { AgentDoc } from "../types.js";
 
-export const TOP_ACTIONS: readonly TopAction[] = ["set_desk_status", "set_rank", "payout"];
+export const TOP_ACTIONS: readonly TopAction[] = ["set_desk_status", "set_rank", "payout", "set_plan"];
 export const SETTABLE_STATUSES: readonly AgentStatus[] = ["active", "suspended", "closed"];
 export const RANKS: readonly Rank[] = ["clerk", "senior", "lead"];
 export const TOP_OTP_TTL_MS = 5 * 60_000;
@@ -36,6 +36,12 @@ export function checkTopSummary(action: TopAction, summary: unknown): { ok: true
   if (action === "set_rank") {
     const m = /^Set desk (COG-\d{4,}) rank to (\S+)$/.exec(summary);
     return m && m[1] !== DESK_TOP_CODE && (RANKS as readonly string[]).includes(m[2]) && summary === summaryTopRank(m[1], m[2]) ? { ok: true } : bad;
+  }
+  if (action === "set_plan") {
+    const m = /^Set plan of (PYL-\d{4,}) to ([a-z]+)(?: fee (\d(?:\.\d{1,2})?)% monthly (\d{1,8}(?:\.\d{1,2})?))?$/.exec(summary);
+    if (!m) return bad;
+    const custom = m[2] === "custom";
+    return summary === summaryTopPlan(m[1], m[2], custom ? Number(m[3]) : undefined, custom ? Number(m[4]) : undefined) && (custom === (m[3] !== undefined)) ? { ok: true } : bad;
   }
   const m = /^Pay KES (\d{1,9}\.\d{2}) to (\d{1,4}) desks$/.exec(summary);
   if (!m) return bad;
@@ -94,4 +100,11 @@ export function matchesSearch(a: Pick<AgentDoc, "agentCode" | "name" | "phone" |
 
 export function topOtpSmsText(summary: string, otp: string): string {
   return `Samuhia Desk top desk: ${summary}. Code ${otp}, valid 5 min. Share it with no one.`;
+}
+
+export const LANDLORD_CODE_RE = /^PYL-\d{4,}$/;
+export function landlordCodeInput(v: unknown): string {
+  const code = typeof v === "string" ? v.trim().toUpperCase() : "";
+  if (!LANDLORD_CODE_RE.test(code)) throw new DeskError("invalid_argument", "Enter a landlord code like PYL-0001");
+  return code;
 }

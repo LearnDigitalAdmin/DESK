@@ -70,3 +70,12 @@ test("verdicts map to the right error codes", () => {
   assert.equal(code({ kind: "foreign" }), "permission_denied"); assert.equal(code({ kind: "mismatch" }), "permission_denied");
   assert.equal(code({ kind: "expired" }), "otp_invalid"); assert.equal(code({ kind: "locked" }), "otp_invalid"); assert.equal(code({ kind: "wrong", attempts: 1, locked: false }), "otp_invalid");
 });
+
+test("set_plan summaries round-trip and reject tampering", async () => {
+  const { summaryTopPlan } = await import("../contract.js");
+  assert.deepEqual(checkTopSummary("set_plan", summaryTopPlan("PYL-0007", "pro")), { ok: true });
+  assert.deepEqual(checkTopSummary("set_plan", summaryTopPlan("PYL-0007", "custom", 1.25, 5000)), { ok: true });
+  assert.equal(checkTopSummary("set_plan", "Set plan of PYL-0007 to custom").ok, false);                       // custom must carry its numbers
+  assert.equal(checkTopSummary("set_plan", "Set plan of PYL-0007 to pro fee 1% monthly 5").ok, false);         // non-custom must not
+  assert.equal(checkTopSummary("set_plan", "Set plan of PYL-0007 to custom fee 1.250% monthly 5000").ok, false); // not canonical
+});

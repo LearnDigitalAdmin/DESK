@@ -5,6 +5,7 @@ import { EmptyState, Page, cn } from "../../ui";
 import DeskDetail from "./DeskDetail";
 import DesksList from "./DesksList";
 import Payables from "./Payables";
+import PlansPanel from "./PlansPanel";
 
 const tab = ({ isActive }: { isActive: boolean }) =>
   cn("inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold", isActive ? "bg-blue-600 text-white" : "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50");
@@ -35,10 +36,12 @@ function Tabs() {
       <nav aria-label="Top desk sections" className="flex min-w-0 flex-wrap gap-2">
         <NavLink to="/desk/top" end className={tab}>Desks</NavLink>
         <NavLink to="/desk/top/payables" className={tab}>Payables</NavLink>
+        <NavLink to="/desk/top/plans" className={tab}>Plans</NavLink>
       </nav>
       <Routes>
         <Route index element={<DesksList />} />
         <Route path="payables" element={<Payables />} />
+        <Route path="plans" element={<PlansPanel />} />
         <Route path="*" element={<Navigate to="/desk/top" replace />} />
       </Routes>
     </Page>

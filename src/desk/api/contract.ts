@@ -202,12 +202,27 @@ export interface DeskPublicConfig {
 
 // ------------------------------------------------------------- top desk (company desk COG-0000)
 /** Every top-desk privilege is enforced server-side (verified @samuhia.co.ke account, recent sign-in, OTP). Never by rules. */
-export type TopAction = "set_desk_status" | "set_rank" | "payout";
+export type TopAction = "set_desk_status" | "set_rank" | "payout" | "set_plan";
 export const summaryTopStatus = (deskCode: string, status: string): string => `Set desk ${deskCode} to ${status}`;
 export const summaryTopRank = (deskCode: string, rank: string): string => `Set desk ${deskCode} rank to ${rank}`;
+export const summaryTopPlan = (landlordCode: string, tier: string, pct?: number, monthly?: number): string =>
+  tier === "custom" ? `Set plan of ${landlordCode} to custom fee ${pct}% monthly ${monthly}` : `Set plan of ${landlordCode} to ${tier}`;
 export const summaryTopPayout = (totalMinor: number, desks: number): string =>
   `Pay KES ${(totalMinor / 100).toFixed(2)} to ${desks} desks`;
 
+export interface PlanInfo {
+  tier: string; expiry: string | null; entitlements: { maxStaff?: number; maxOffices?: number; maxAgents?: number; maxAccountants?: number } | null;
+  customPlatformPct: number | null; customPlanPrice: { monthly: number; annual: number } | null; accountType: string | null;
+}
+export interface TopPlanOffice { id: string; name: string; code: string; status: string; adminUid: string }
+export interface TopPlanMember { uid: string; role: string; officeId: string; status: string; name: string; phone: string }
+export interface TopGetPlanIn { landlordCode: string }
+export interface TopGetPlanOut { plan: PlanInfo; offices: TopPlanOffice[]; members: TopPlanMember[] }
+export interface TopSetPlanIn {
+  landlordCode: string; tier: string; expiry?: string | null; customPlatformPct?: number; customPlanPrice?: { monthly: number; annual: number };
+  entitlements?: { maxStaff?: number; maxOffices?: number; maxAgents?: number; maxAccountants?: number }; actionId: string; otp: string;
+}
+export interface TopSetPlanOut { plan: PlanInfo }
 export interface TopRequestOtpIn { action: TopAction; summary: string }
 export interface TopRequestOtpOut { actionId: string; otpSentTo: string }
 export interface DeskSummaryRow {
@@ -260,7 +275,8 @@ export type DelegateAction =
   | "entity_info" | "validate_records" | "commit_records"
   | "schedule_sms" | "send_sms_now" | "run_report" | "export_data" | "list_tenants" | "compliance_report"
   /** PMS apiVersion 2: the writes the Plot Yangu screens used to make straight into users/{asset}/... */
-  | "upsert_property" | "create_tenant" | "update_tenant" | "delete_tenant" | "create_invoice" | "attach_invoice_pdf";
+  | "upsert_property" | "create_tenant" | "update_tenant" | "delete_tenant" | "create_invoice" | "attach_invoice_pdf"
+  | "get_plan" | "set_plan" | "list_offices" | "list_members";
 /** The V2 write actions desk_assetWrite may relay. Everything else goes through its own callable. */
 export const ASSET_WRITE_ACTIONS = ["upsert_property", "create_tenant", "update_tenant", "delete_tenant", "create_invoice", "attach_invoice_pdf"] as const;
 export type AssetWriteAction = (typeof ASSET_WRITE_ACTIONS)[number];
@@ -348,6 +364,8 @@ export interface DeskCallableMap {
   desk_top_getDoc: { in: TopGetDocIn; out: TopGetDocOut };
   desk_top_setDeskStatus: { in: TopSetDeskStatusIn; out: TopSetDeskStatusOut };
   desk_top_setRank: { in: TopSetRankIn; out: TopSetRankOut };
+  desk_top_getPlan: { in: TopGetPlanIn; out: TopGetPlanOut };
+  desk_top_setPlan: { in: TopSetPlanIn; out: TopSetPlanOut };
   desk_top_listPayables: { in: TopListPayablesIn; out: TopListPayablesOut };
   desk_top_payout: { in: TopPayoutIn; out: TopPayoutOut };
   desk_reportProperties: { in: ReportPropertiesIn; out: ReportPropertiesOut };
@@ -371,7 +389,7 @@ export const DESK_CALLABLES = [
   "desk_uploadDoc", "desk_listMyDocs", "desk_syncPayoutAccounts", "desk_syncEmail",
   "desk_listRequests", "desk_updateRequest", "desk_createRequest",
   "desk_top_requestOtp", "desk_top_listDesks", "desk_top_getDesk", "desk_top_getDoc",
-  "desk_top_setDeskStatus", "desk_top_setRank", "desk_top_listPayables", "desk_top_payout",
+  "desk_top_setDeskStatus", "desk_top_setRank", "desk_top_getPlan", "desk_top_setPlan", "desk_top_listPayables", "desk_top_payout",
   "desk_getEntityInfo", "desk_runReport", "desk_exportData", "desk_listTenants", "desk_reportProperties", "desk_assetWrite",
   "desk_net_options", "desk_net_invite", "desk_net_decide", "desk_net_team", "desk_net_dashboard",
 ] as const;

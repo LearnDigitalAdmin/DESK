@@ -17,9 +17,10 @@ import type { AgentDoc, DocMetaDoc } from "../types.js";
 import { docMetaId } from "../docs/pure.js";
 import type { TopDeps } from "./deps.js";
 import { runWithTopOtp } from "./otp.js";
+import { DESK_TOP_CODE as TOP_CODE, summaryTopPlan, type PlanInfo, type TopGetPlanOut, type TopSetPlanOut } from "../contract.js";
 import { afterRankChange, releaseAgentSlot } from "../network/admin.js";
 import {
-  checkStatusMove, checkTopSummary, deskCodeInput, isTopAction, LIST_DESKS_MAX, matchesSearch, rankInput, reasonInput, statusInput,
+  checkStatusMove, checkTopSummary, deskCodeInput, landlordCodeInput, isTopAction, LIST_DESKS_MAX, matchesSearch, rankInput, reasonInput, statusInput,
   summaryRow, TOP_OTP_REQUESTS_PER_HOUR, TOP_OTP_TTL_MS, topOtpSmsText,
 } from "./pure.js";
 
@@ -272,4 +273,41 @@ export async function topSetRank(deps: TopDeps, auth: AuthLike | null | undefine
   await afterRankChange(target.agentId, from, rank, deps.now());
   await audit({ action: "top_set_rank", agentId: top.agentId, meta: { deskCode: code, from, to: rank } });
   return { ok: true };
+}
+
+async function pms<T>(deps: TopDeps, action: string, entityCode: string, payload: Record<string, unknown>, requestId?: string): Promise<T> {
+  if (!deps.delegate) throw new DeskError("failed_precondition", "Plot Yangu is not connected");
+  const cfg = await deps.getConfig();
+  return deps.delegate<T>(cfg, "pms", { action: action as never, entityCode, agentCode: TOP_CODE, payload, apiVersion: 2, ...(requestId ? { requestId } : {}) });
+}
+
+/** Read-only: a landlord's plan, offices and team (no OTP). */
+export async function topGetPlan(deps: TopDeps, auth: AuthLike | null | undefined, raw: unknown): Promise<TopGetPlanOut> {
+  await requireTopDesk(auth);
+  const code = landlordCodeInput(record(raw).landlordCode);
+  const [plan, offices, members] = await Promise.all([
+    pms<PlanInfo>(deps, "get_plan", code, {}), pms<{ items: TopGetPlanOut["offices"] }>(deps, "list_offices", code, {}), pms<{ items: TopGetPlanOut["members"] }>(deps, "list_members", code, {}),
+  ]);
+  return { plan, offices: offices.items ?? [], members: members.items ?? [] };
+}
+
+/** Sets tier, expiry and (custom) price, fee cut and limits. OTP-gated: the code authorises exactly the numbers in its text. */
+export async function topSetPlan(deps: TopDeps, auth: AuthLike | null | undefined, raw: unknown): Promise<TopSetPlanOut> {
+  const top = await requireTopDesk(auth);
+  const d = record(raw);
+  const code = landlordCodeInput(d.landlordCode);
+  const tier = String(d.tier ?? "").trim().toLowerCase();
+  const custom = tier === "custom";
+  const pct = custom ? Number(d.customPlatformPct) : undefined;
+  const monthly = custom ? Number((d.customPlanPrice as { monthly?: unknown } | undefined)?.monthly) : undefined;
+  if (custom && (!Number.isFinite(pct) || (pct as number) < 0 || (pct as number) > 5 || !Number.isFinite(monthly) || (monthly as number) <= 0)) throw new DeskError("invalid_argument", "Custom plans need a fee cut (0-5%) and a monthly price");
+  const payload = { tier, expiry: d.expiry, customPlatformPct: d.customPlatformPct, customPlanPrice: d.customPlanPrice, entitlements: d.entitlements };
+  // consume the code first (no product write happens without it), then call the product, which re-validates everything
+  await runWithTopOtp(
+    { uid: top.agentId, actionId: d.actionId, otp: d.otp, action: "set_plan", expectedSummary: summaryTopPlan(code, tier, pct, monthly) }, deps.now(),
+    async () => undefined, () => undefined,
+  );
+  const plan = await pms<PlanInfo>(deps, "set_plan", code, payload, String(d.actionId));
+  await audit({ action: "top_set_plan", agentId: top.agentId, meta: { landlordCode: code, tier, pct: pct ?? null, expiry: plan.expiry } });
+  return { plan };
 }
