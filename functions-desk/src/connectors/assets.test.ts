@@ -9,9 +9,9 @@ const deps = { getConfig: async () => { throw new Error("must not be reached"); 
 const ok = { entityCode: "PYL-0007", action: "create_invoice", requestId: "req-00000001", payload: { x: 1 } };
 const bad = (over: Record<string, unknown>, code = "invalid_argument") => assert.rejects(assetWrite(deps, "agent1", { ...ok, ...over }), (e: { code?: string }) => e.code === code);
 
-test("only the six V2 asset actions can be relayed (nothing else is reachable through this callable)", async () => {
-  assert.deepEqual([...ASSET_WRITE_ACTIONS].sort(), ["attach_invoice_pdf", "create_invoice", "create_tenant", "delete_tenant", "update_tenant", "upsert_property"]);
-  for (const action of ["commit_records", "send_sms_now", "export_data", "entity_info", "run_report", "", undefined, "__proto__"]) await bad({ action });
+test("only the listed V2 asset, office and staff actions can be relayed (nothing else is reachable through this callable)", async () => {
+  assert.deepEqual([...ASSET_WRITE_ACTIONS].sort(), ["attach_invoice_pdf", "create_invoice", "create_member", "create_office", "create_tenant", "delete_tenant", "get_plan", "list_members", "list_offices", "update_tenant", "upsert_property"]);
+  for (const action of ["set_plan", "commit_records", "send_sms_now", "export_data", "entity_info", "run_report", "", undefined, "__proto__"]) await bad({ action });
 });
 test("requestId, payload and scope fields are validated up front", async () => {
   await bad({ requestId: undefined }); await bad({ requestId: "short" }); await bad({ requestId: "has spaces here" });

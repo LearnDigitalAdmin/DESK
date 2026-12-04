@@ -276,9 +276,11 @@ export type DelegateAction =
   | "schedule_sms" | "send_sms_now" | "run_report" | "export_data" | "list_tenants" | "compliance_report"
   /** PMS apiVersion 2: the writes the Plot Yangu screens used to make straight into users/{asset}/... */
   | "upsert_property" | "create_tenant" | "update_tenant" | "delete_tenant" | "create_invoice" | "attach_invoice_pdf"
-  | "get_plan" | "set_plan" | "list_offices" | "list_members";
+  | "get_plan" | "set_plan" | "list_offices" | "list_members" | "create_office" | "create_member";
 /** The V2 write actions desk_assetWrite may relay. Everything else goes through its own callable. */
-export const ASSET_WRITE_ACTIONS = ["upsert_property", "create_tenant", "update_tenant", "delete_tenant", "create_invoice", "attach_invoice_pdf"] as const;
+export const ASSET_WRITE_ACTIONS = ["upsert_property", "create_tenant", "update_tenant", "delete_tenant", "create_invoice", "attach_invoice_pdf",
+  // offices and staff (the list_ actions are reads, relayed here so no new function is needed)
+  "get_plan", "list_offices", "list_members", "create_office", "create_member"] as const;
 export type AssetWriteAction = (typeof ASSET_WRITE_ACTIONS)[number];
 export interface DelegateRequest {
   action: DelegateAction;
