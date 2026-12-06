@@ -41,6 +41,7 @@ import {
   handlePayRentId,
   handlePayRentConfirm,
   handlePayRentMpesa,
+  handlePayRentPick,
   handlePayRentAmount,
   handlePayRentProcessing,
   handlePayRentConfirmAmount,
@@ -222,6 +223,10 @@ async function processMessage(message: WhatsAppMessage): Promise<void> {
       case STATE.PAY_RENT_CONFIRM:
         logger.info('Routing to pay rent confirm handler');
         response = await handlePayRentConfirm(phone, input, session);
+        break;
+
+      case STATE.PAY_RENT_PICK:
+        response = await handlePayRentPick(phone, input, session);
         break;
 
       case STATE.PAY_RENT_MPESA:

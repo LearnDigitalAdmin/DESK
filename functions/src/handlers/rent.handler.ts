@@ -17,6 +17,7 @@ import { db } from '../config/firebase.config';
 import { initiatePayment, hasPaymentInfo, getAssetContactInfo } from '../services/payment.service';
 import { btn, mainButton, mainMenuReply, Reply, row, uiButtons, uiList, uiText, welcomeReply, withNotice } from '../utils/ui';
 import { Outbound } from '../types/watch.types';
+import { findTenantHoldings, holdingLabel, type Holding } from '../services/holdings.service';
 
 interface TenantData {
   id: string;
@@ -119,6 +120,28 @@ function paymentSummary(lang: Lang, amount: number, mpesaPhone: string): Outboun
   ]);
 }
 
+/** A tenant with several unpaid invoices (units, offices or organisations): list them and let the tenant choose one. */
+const MAX_PICK = 9; // WhatsApp lists hold 10 rows; one is the main-menu row
+const PICK_TEXT = {
+  en: (n: number, shown: number) => `We found ${n} unpaid invoices for this ID. Which one do you want to pay?` + (n > shown ? ` Showing the oldest ${shown}.` : ''),
+  sw: (n: number, shown: number) => `Tumepata ankara ${n} ambazo hazijalipwa kwa kitambulisho hiki. Unataka kulipa ipi?` + (n > shown ? ` Zinazoonyeshwa ni ${shown} za zamani zaidi.` : ''),
+};
+function pickScreen(lang: Lang, options: Holding[], total: number): Outbound {
+  const rows = options.map((o, i) =>
+    row(`PICK${i + 1}`, `${i + 1}. ${formatCurrency(outstandingOf(o.invoice as unknown as InvoiceData))}`.slice(0, 24), `${holdingLabel(o)} · ${String(o.invoice.billingMonth ?? '')}`.slice(0, 72))
+  );
+  return uiList(PICK_TEXT[lang](total, options.length), ulabel('LIST_BUTTON', lang), [...rows, row('#', ulabel('MAIN', lang))]);
+}
+function readOptions(session: Session): Holding[] {
+  try {
+    const raw = (session.context || {}).foundOptions;
+    const v = raw ? JSON.parse(raw as string) : [];
+    return Array.isArray(v) ? (v as Holding[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** A result message followed by the main menu, so the user is never left at a dead end. */
 const thenMenu = (message: string, lang: Lang): Reply => [uiText(message), mainMenuReply(lang)];
 
@@ -136,6 +159,7 @@ async function failToMenu(phone: string, session: Session): Promise<Reply> {
 /** Where "Back" (0) goes from each step. A step without an entry goes to the main menu. */
 const RENT_BACK: Partial<Record<string, STATE>> = {
   [STATE.PAY_RENT_CONFIRM]: STATE.PAY_RENT_WAITING_ID,
+  [STATE.PAY_RENT_PICK]: STATE.PAY_RENT_WAITING_ID,
   [STATE.PAY_RENT_MPESA]: STATE.PAY_RENT_WAITING_ID,
   [STATE.PAY_RENT_AMOUNT]: STATE.PAY_RENT_MPESA,
   [STATE.PAY_RENT_PROCESSING]: STATE.PAY_RENT_AMOUNT,
@@ -164,6 +188,10 @@ function renderRentStep(state: string, session: Session): Outbound | null {
   switch (state) {
     case STATE.PAY_RENT_WAITING_ID:
       return promptTenantId(lang);
+    case STATE.PAY_RENT_PICK: {
+      const opts = readOptions(session);
+      return opts.length ? pickScreen(lang, opts, opts.length) : null;
+    }
     case STATE.PAY_RENT_MPESA:
       return tenant && invoice ? tenantFound(lang, tenant, invoice) : null;
     case STATE.PAY_RENT_AMOUNT:
@@ -203,7 +231,8 @@ async function handleNavigation(phone: string, input: string, session: Session):
   }
 
   if (nav.type === 'back') {
-    const target = RENT_BACK[session.currentState];
+    let target = RENT_BACK[session.currentState];
+    if (session.currentState === STATE.PAY_RENT_MPESA && readOptions(session).length > 1) target = STATE.PAY_RENT_PICK; // came from the choose-an-invoice list
     const screen = target ? renderRentStep(target, session) : null;
     if (!target || !screen) {
       // First step (or nothing saved to go back to): leave to the main menu
@@ -306,21 +335,34 @@ export async function handlePayRentId(phone: string, input: string, session: Ses
     // Perform the search immediately (don't wait for next message)
     logger.info('Tenant ID collected, searching for tenant and invoice', { tenantId });
 
-    const { tenant: foundTenant, invoice: foundInvoice, assetId } = await findTenantAndInvoice(tenantId);
+    const { found, options } = await findTenantHoldings(tenantId);
 
-    if (!foundTenant) {
+    if (!found) {
       logger.warn('Tenant not found', { tenantId });
       return withNotice(promptTenantId(lang), getMessage('TENANT_NOT_FOUND', lang));
     }
 
-    if (!foundInvoice) {
+    if (!options.length) {
       logger.warn('No invoice found for tenant', { tenantId });
       return withNotice(promptTenantId(lang), getMessage('INVOICE_NOT_FOUND', lang));
     }
 
+    // Several unpaid invoices (units / offices / organisations): the tenant chooses which one to pay.
+    if (options.length > 1) {
+      const shown = options.slice(0, MAX_PICK);
+      await updateSessionContext(phone, { tenantId, foundOptions: JSON.stringify(shown), foundTenant: '', foundInvoice: '', assetId: '' });
+      await updateSessionState(phone, STATE.PAY_RENT_PICK, {});
+      return pickScreen(lang, shown, options.length);
+    }
+
+    const foundTenant = options[0].tenant as unknown as TenantData;
+    const foundInvoice = options[0].invoice as unknown as InvoiceData;
+    const assetId = options[0].assetId;
+
     // Store found data in session
     await updateSessionContext(phone, {
       tenantId,
+      foundOptions: '',
       foundTenant: JSON.stringify(foundTenant),
       foundInvoice: JSON.stringify(foundInvoice),
       assetId,
@@ -332,6 +374,34 @@ export async function handlePayRentId(phone: string, input: string, session: Ses
     return tenantFound(lang, foundTenant, foundInvoice);
   } catch (error) {
     logger.error('Error handling rent ID', error);
+    return failToMenu(phone, session);
+  }
+}
+
+/**
+ * Step 1b: the tenant has several unpaid invoices and chose one (tap or type its number).
+ */
+export async function handlePayRentPick(phone: string, input: string, session: Session): Promise<Reply> {
+  try {
+    const lang = session.language;
+    const nav = await handleNavigation(phone, input, session);
+    if (nav) return nav;
+
+    const opts = readOptions(session);
+    if (!opts.length) {
+      await clearSessionContext(phone);
+      await updateSessionState(phone, STATE.PAY_RENT_WAITING_ID, {});
+      return promptTenantId(lang);
+    }
+    const m = input.trim().toUpperCase().match(/^(?:PICK)?(\d{1,2})$/);
+    const chosen = m ? opts[Number(m[1]) - 1] : undefined;
+    if (!chosen) return withNotice(pickScreen(lang, opts, opts.length), getMessage('INVALID_INPUT', lang));
+
+    await updateSessionContext(phone, { foundTenant: JSON.stringify(chosen.tenant), foundInvoice: JSON.stringify(chosen.invoice), assetId: chosen.assetId });
+    await updateSessionState(phone, STATE.PAY_RENT_MPESA, {});
+    return tenantFound(lang, chosen.tenant as unknown as TenantData, chosen.invoice as unknown as InvoiceData);
+  } catch (error) {
+    logger.error('Error handling invoice choice', error);
     return failToMenu(phone, session);
   }
 }
@@ -656,101 +726,53 @@ export async function handleGetInvoiceId(phone: string, input: string, session: 
 
     logger.info('🔍 Get Invoice: Tenant ID collected, searching for tenant and invoice', { tenantId });
 
-    // Search for tenant and invoice in Firestore (same as Pay Rent)
-    const usersRef = db.collection('users');
-    const allUsers = await usersRef.get();
+    // Every unpaid invoice for this ID: all units, offices and organisations
+    const { found, options } = await findTenantHoldings(tenantId);
 
-    let foundTenant: TenantData | null = null;
-    let foundInvoice: InvoiceData | null = null;
-    let assetId: string | null = null;
-
-    // Search through all users for the tenant
-    for (const userDoc of allUsers.docs) {
-      const tenantIdNum = parseInt(tenantId);
-      const searchIds = isNaN(tenantIdNum) ? [tenantId] : [tenantId, tenantIdNum];
-
-      try {
-        const tenantsRef = userDoc.ref.collection('tenants');
-        const tenantSnapshot = await tenantsRef.where('localId', 'in', searchIds).get();
-
-        if (tenantSnapshot.docs.some((d) => d.data().deleted !== true)) {
-          const tenantDoc = tenantSnapshot.docs.find((d) => d.data().deleted !== true)!;
-          foundTenant = {
-            id: tenantDoc.id,
-            ...(tenantDoc.data() as any),
-          };
-          assetId = userDoc.id;
-
-          logger.info('👤 Tenant found for invoice retrieval', { tenantId, assetId });
-          break;
-        }
-      } catch (err) {
-        // Continue searching other users
-        continue;
-      }
-    }
-
-    if (!foundTenant) {
+    if (!found) {
       logger.warn('❌ Tenant not found for invoice', { tenantId });
       return withNotice(promptTenantId(lang), getMessage('TENANT_NOT_FOUND', lang));
     }
-
-    // Find unpaid invoice or last paid invoice
-    if (assetId) {
-      const invoicesRef = db.collection('users').doc(assetId).collection('invoices');
-      const tenantIdNum = parseInt(tenantId);
-      const searchIds = isNaN(tenantIdNum) ? [tenantId] : [tenantId, tenantIdNum];
-
-      // Search for unpaid invoices first
-      const unpaidSnapshot = await invoicesRef
-        .where('tenantId', 'in', searchIds)
-        .where('isPaid', '==', false)
-        .get();
-
-      if (unpaidSnapshot.docs.some((d) => d.data().deleted !== true)) {
-        const invoiceDoc = unpaidSnapshot.docs.find((d) => d.data().deleted !== true)!;
-        foundInvoice = {
-          id: invoiceDoc.id,
-          ...(invoiceDoc.data() as any),
-        };
-      }
-    }
-
-    if (!foundInvoice) {
+    if (!options.length) {
       logger.warn('❌ No invoice found for tenant', { tenantId });
       return withNotice(promptTenantId(lang), getMessage('INVOICE_NOT_FOUND', lang));
     }
 
-    // Store found data in session for potential future use
+    const first = options[0];
     await updateSessionContext(phone, {
       tenantId,
-      foundTenant: JSON.stringify(foundTenant),
-      foundInvoice: JSON.stringify(foundInvoice),
-      assetId,
+      foundOptions: '',
+      foundTenant: JSON.stringify(first.tenant),
+      foundInvoice: JSON.stringify(first.invoice),
+      assetId: first.assetId,
     });
 
-    logger.info('📄 Invoice retrieved successfully', {
-      tenantId,
-      invoiceId: foundInvoice.id,
-      hasPdfUrl: !!foundInvoice.pdfUrl,
-    });
+    const SHOW = 5; // one chat message per call stays readable
+    const text = (o: Holding): string => {
+      const t = o.tenant as unknown as TenantData;
+      const inv = o.invoice as unknown as InvoiceData;
+      return (
+        (options.length > 1 ? `📍 ${holdingLabel(o)}\n` : '') +
+        getMessage('INVOICE_DETAILS', lang, {
+          name: t.name,
+          billing: String(inv.billingMonth),
+          rent: formatCurrency(inv.rentAmount),
+          water: formatCurrency(inv.waterCharges || 0),
+          power: formatCurrency(inv.powerCharges || 0),
+          other: formatCurrency(inv.otherCharges || 0),
+          total: formatCurrency(inv.totalAmount),
+          paid: formatCurrency(inv.amountPaid),
+          outstanding: formatCurrency(outstandingOf(inv)),
+        }) +
+        (inv.dueDate ? getMessage('INVOICE_DUE', lang, { date: inv.dueDate }) : '') +
+        (inv.paidDate ? getMessage('INVOICE_PAID_ON', lang, { date: inv.paidDate }) : '') +
+        (inv.pdfUrl ? getMessage('INVOICE_PDF', lang, { url: inv.pdfUrl }) : getMessage('INVOICE_NO_PDF', lang))
+      );
+    };
+    const more = options.length > SHOW ? (lang === 'sw' ? `\n\n…na ankara ${options.length - SHOW} zaidi.` : `\n\n…and ${options.length - SHOW} more unpaid invoice(s).`) : '';
+    const body = options.slice(0, SHOW).map(text).join('\n\n━━━━━━━━\n\n') + more;
 
-    // Format invoice display
-    const body =
-      getMessage('INVOICE_DETAILS', lang, {
-        name: foundTenant.name,
-        billing: String(foundInvoice.billingMonth),
-        rent: formatCurrency(foundInvoice.rentAmount),
-        water: formatCurrency(foundInvoice.waterCharges || 0),
-        power: formatCurrency(foundInvoice.powerCharges || 0),
-        other: formatCurrency(foundInvoice.otherCharges || 0),
-        total: formatCurrency(foundInvoice.totalAmount),
-        paid: formatCurrency(foundInvoice.amountPaid),
-        outstanding: formatCurrency(outstandingOf(foundInvoice)),
-      }) +
-      (foundInvoice.dueDate ? getMessage('INVOICE_DUE', lang, { date: foundInvoice.dueDate }) : '') +
-      (foundInvoice.paidDate ? getMessage('INVOICE_PAID_ON', lang, { date: foundInvoice.paidDate }) : '') +
-      (foundInvoice.pdfUrl ? getMessage('INVOICE_PDF', lang, { url: foundInvoice.pdfUrl }) : getMessage('INVOICE_NO_PDF', lang));
+    logger.info('📄 Invoices retrieved', { tenantId, count: options.length });
 
     // Stay in this state: follow-up messages are handled by handleGetInvoiceMenu
     await updateSessionState(phone, STATE.GET_INVOICE_WAITING_ID, {});
