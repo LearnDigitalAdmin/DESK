@@ -97,6 +97,12 @@ export enum STATE {
   WATCH_RP_PHONE = 'WATCH_RP_PHONE',
   WATCH_RP_PAYING = 'WATCH_RP_PAYING',
 
+  // ── Rent credit report (tenant's own, KES 200) ──
+  CREDIT_ID = 'CREDIT_ID',
+  CREDIT_OTP = 'CREDIT_OTP',
+  CREDIT_PHONE = 'CREDIT_PHONE',
+  CREDIT_PAYING = 'CREDIT_PAYING',
+
   // ── House to Rent ──
   HTR_AREA = 'HTR_AREA',
   HTR_RESULTS = 'HTR_RESULTS',

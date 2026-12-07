@@ -6,6 +6,8 @@ import { extractCode, verifyReceiptCode } from "./verifyReceipt";
 test("extractCode normalises case, spacing and links", () => {
   assert.equal(extractCode("pyr 4qzj 8jmy fhnj"), "PYR-4QZJ-8JMY-FHNJ");
   assert.equal(extractCode("https://plot-check.samuhia.co.ke?c=PYR-4QZJ-8JMY-FHNJ"), "PYR-4QZJ-8JMY-FHNJ");
+  assert.equal(extractCode("pyc 4qzj 8jmy fhnj"), "PYC-4QZJ-8JMY-FHNJ");
+  assert.equal(extractCode("https://plot-check.samuhia.co.ke?c=PYS-4QZJ-8JMY-FHNJ"), "PYS-4QZJ-8JMY-FHNJ");
   assert.equal(extractCode("nonsense"), "");
 });
 test("a bad code never reaches the network", async () => {

@@ -15,7 +15,7 @@ import {
   ImagePlay,
   FileArchive,
   Headset,
-  Eye} from 'lucide-react';
+  Eye, Award} from 'lucide-react';
 import PlotTab from '../components/plotYangu/PlotTab';
 import PaymentModal from '../components/PaymentModal';
 import { type Invoice } from '../services/firebaseService';
@@ -31,6 +31,7 @@ import { Screening } from '../services/Screening';
 import TerminalModal from '../components/global/Terminal';
 import IncomeTab from '../components/income/IncomeTab';
 import LandlordWatchTab from '../components/landlordWatch/LandlordWatchTab';
+import CreditTab from '../components/credit/CreditTab';
 import { useNavigate } from 'react-router-dom';
 import { PassportPhotoModal } from '../components/PassportPhotoModal';
 import { downloadFile } from '../services/firebaseStorage';
@@ -202,7 +203,8 @@ const Dashboard = () => {
     { id: 'plot', label: 'Plot Yangu', icon: <Building2 className="w-4 h-4" /> },
     { id: 'cyber', label: 'Desk Services', icon: <Printer className="w-4 h-4" /> },
     { id: 'income', label: 'Income', icon: <BarChart3 className="w-4 h-4" /> },
-    { id: 'watch', label: 'Landlord Watch', icon: <Eye className="w-4 h-4" /> }
+    { id: 'watch', label: 'Landlord Watch', icon: <Eye className="w-4 h-4" /> },
+    { id: 'credit', label: 'Credit report', icon: <Award className="w-4 h-4" /> }
   ];
 
   return (
@@ -334,6 +336,7 @@ const Dashboard = () => {
         {activeTab === 'cyber' && <CyberTab onOpenTerminal={handleOpenTerminal} />}
         {activeTab === 'income' && <IncomeTab />}
         {activeTab === 'watch' && <LandlordWatchTab />}
+        {activeTab === 'credit' && <CreditTab />}
       </main>
 
       {['plot', 'cyber'].includes(activeTab) && (

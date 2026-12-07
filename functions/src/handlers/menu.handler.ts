@@ -15,6 +15,7 @@ import { beginHouseToRent } from './house.handler';
 import { promptNationalId } from './rent.handler';
 import { beginLmmx, beginLmmxJoin } from './lmmx.handler';
 import { isWatchKeyword } from '../utils/watch.format';
+import { beginCredit, isCreditKeyword } from './credit.handler';
 import { helpReply, mainMenuReply, plotReply, Reply } from '../utils/ui';
 
 /**
@@ -28,6 +29,12 @@ export async function handleMainMenu(phone: string, input: string, session: Sess
     if (isWatchKeyword(input)) {
       logger.info('Navigating to Landlord Watch (keyword)');
       return await beginWatch(phone, session);
+    }
+
+    // Rent credit report keyword (CREDIT / SCORE / ALAMA). Not a menu row: a WhatsApp list holds at most 10 and the menu is full.
+    if (isCreditKeyword(input)) {
+      logger.info('Navigating to rent credit report (keyword)');
+      return await beginCredit(phone, session);
     }
 
     // Validate input (1-10)

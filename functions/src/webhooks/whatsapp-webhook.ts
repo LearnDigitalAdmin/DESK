@@ -65,6 +65,7 @@ import {
 } from '../handlers/lmmx.handler';
 import { parseLmmxCode } from '../types/lmmx.contract';
 import { isWatchState } from '../handlers/watch.handler';
+import { handleCreditMessage, isCreditState } from '../handlers/credit.handler';
 import { claimMessage } from '../services/message-dedup.service';
 import { logger } from '../utils/logger';
 import { STATE } from '../constants/states';
@@ -189,6 +190,12 @@ async function processMessage(message: WhatsAppMessage): Promise<void> {
     if (isWatchButtonId(interactiveId)) {
       // A Landlord Watch button tapped after the user already left the module
       await handleStaleWatchTap(phone, session);
+      return;
+    }
+
+    // ── Rent credit report: replies are sent by the module itself ──
+    if (isCreditState(session.currentState)) {
+      await handleCreditMessage(phone, input, session, message.timestamp);
       return;
     }
 
