@@ -1,6 +1,6 @@
 /**
  * Rent credit report on WhatsApp (the public line). Keyword: CREDIT / SCORE / ALAMA. Not tied to a Desk plan: any tenant can use it.
- *   ID -> one-time code (sent by SMS to the phone the landlord holds) -> M-Pesa KES 200 -> the signed PDF arrives as a document.
+ *   ID -> one-time code (sent by SMS to the phone the landlord holds) -> (free on WhatsApp) -> the signed PDF arrives as a document.
  * The server owns every price, threshold and limit; this module only talks and relays. Logic is dependency-injected so it is unit-tested.
  */
 import { Session } from '../types/session.types';
@@ -29,11 +29,12 @@ export function isCreditKeyword(input: string): boolean {
 }
 
 const M: Record<string, { en: (a?: any) => string; sw: (a?: any) => string }> = {
-  ASK_ID: { en: () => 'Get your rent credit report (KES 200): a signed record of how you pay rent that you can show a lender or landlord.\n\nReply with your *ID number*. Send 0 for the main menu.', sw: () => 'Pata ripoti yako ya mkopo wa kodi (KES 200): rekodi iliyosainiwa ya jinsi unavyolipa kodi unayoweza kuonyesha benki au mwenye nyumba.\n\nJibu na *nambari yako ya kitambulisho*. Tuma 0 kwa menyu kuu.' },
+  ASK_ID: { en: () => 'Get your rent credit report (free): a signed record of how you pay rent that you can show a lender or landlord.\n\nReply with your *ID number*. Send 0 for the main menu.', sw: () => 'Pata ripoti yako ya mkopo wa kodi (bure): rekodi iliyosainiwa ya jinsi unavyolipa kodi unayoweza kuonyesha benki au mwenye nyumba.\n\nJibu na *nambari yako ya kitambulisho*. Tuma 0 kwa menyu kuu.' },
   ASK_OTP: { en: (a) => `We sent a 6-digit code by SMS to *${a}*, the number your landlord has for you. Reply with the code, or send RESEND. Send 0 to cancel.`, sw: (a) => `Tumetuma msimbo wa tarakimu 6 kwa SMS kwa *${a}*, nambari ambayo mwenye nyumba wako anayo. Jibu na msimbo, au tuma RESEND. Tuma 0 kughairi.` },
   BAD_OTP: { en: () => 'Please reply with the 6-digit code.', sw: () => 'Tafadhali jibu na msimbo wa tarakimu 6.' },
   OTP_RESENT: { en: () => 'A new code has been sent.', sw: () => 'Msimbo mpya umetumwa.' },
   ASK_PHONE: { en: (a) => `Verified. The report costs *KES ${a}*. Reply with the M-Pesa number to pay from, or send SAME to use this WhatsApp number. Send 0 to cancel.`, sw: (a) => `Imethibitishwa. Ripoti inagharimu *KES ${a}*. Jibu na nambari ya M-Pesa ya kulipa, au tuma SAME kutumia nambari hii ya WhatsApp. Tuma 0 kughairi.` },
+  PREPARING: { en: () => 'Verified. Your report is being prepared and will arrive here in a moment.', sw: () => 'Imethibitishwa. Ripoti yako inaandaliwa na itafika hapa muda mfupi.' },
   PAYING: { en: () => 'Check your phone and enter your M-Pesa PIN. Your report will arrive here as soon as the payment is confirmed.', sw: () => 'Angalia simu yako na uweke PIN ya M-Pesa. Ripoti yako itafika hapa mara malipo yatakapothibitishwa.' },
   WAITING: { en: () => 'Still waiting for the payment or the report. Reply with any message in a moment, or 0 for the main menu.', sw: () => 'Bado tunasubiri malipo au ripoti. Jibu na ujumbe wowote baada ya muda, au 0 kwa menyu kuu.' },
   RETRY_PAY: { en: () => 'The payment was not completed. Reply with the M-Pesa number to try again, or 0 to cancel.', sw: () => 'Malipo hayakukamilika. Jibu na nambari ya M-Pesa kujaribu tena, au 0 kughairi.' },
@@ -80,6 +81,15 @@ export class CreditFlow {
     if (!/^\d{6}$/.test(t)) { await this.d.send(text(msg('BAD_OTP', this.s.lang))); return; }
     const o = await this.d.api.call('verify', { orderId, code: t });
     if (o.state === 'ready') { await this.deliver(o); return; }
+    if (!(o.priceKes > 0)) {   // free on WhatsApp: no payment step, just wait for the report
+      await this.d.write(STATE.CREDIT_PAYING, { orderId });
+      this.s.state = STATE.CREDIT_PAYING;
+      await this.d.send(text(msg('PREPARING', this.s.lang)));
+      let cur = o;
+      for (let waited = 0; waited < POLL_FOR_MS && ['paid', 'generating'].includes(cur.state); waited += POLL_EVERY_MS) { await this.d.sleep(POLL_EVERY_MS); cur = await this.d.api.call('status', { orderId }); }
+      await this.after(cur);
+      return;
+    }
     await this.d.write(STATE.CREDIT_PHONE, { orderId });
     await this.d.send(text(msg('ASK_PHONE', this.s.lang, o.priceKes)));
   }
